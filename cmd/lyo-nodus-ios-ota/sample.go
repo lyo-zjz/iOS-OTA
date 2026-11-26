@@ -16,6 +16,7 @@ func sample(args []string) error {
 	flags := flag.NewFlagSet("sample", flag.ContinueOnError)
 	profile := flags.String("profile", "", "paired device profile")
 	metric := flags.String("metric", "", "process, fps, network or notifications")
+	launch := flags.Bool("launch", false, "bring the selected app to the foreground before sampling")
 	app := flags.String("app-id", "", "running app bundle identifier for process sampling")
 	duration := flags.Duration("duration", 60*time.Second, "observation period (1s–30m, whole seconds)")
 	if err := flags.Parse(args); err != nil {
@@ -34,5 +35,5 @@ func sample(args []string) error {
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, *duration+45*time.Second)
 	defer cancel()
-	return linkcore.Call(ctx, *profile, linkcore.Request{Command: "sample", Sample: &linkcore.SampleRequest{Metric: *metric, BundleIdentifier: *app, DurationSeconds: int(*duration / time.Second)}}, func(r linkcore.Response) { emit(r) })
+	return linkcore.Call(ctx, *profile, linkcore.Request{Command: "sample", Sample: &linkcore.SampleRequest{Launch: *launch, Metric: *metric, BundleIdentifier: *app, DurationSeconds: int(*duration / time.Second)}}, func(r linkcore.Response) { emit(r) })
 }

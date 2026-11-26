@@ -1,6 +1,6 @@
 # Remote Capture
 
-Document revision: 1.6.0
+Document revision: 1.6.2
 Revised: 2026-11-26
 Status: current iOS OTA capture contract
 
@@ -74,7 +74,8 @@ is also recorded as a failure in JUnit.
 ## Sampling
 
 `sample` streams device-reported observations over the same owner socket.
-Use `--metric process --app-id BUNDLE --duration 60s` for a running process,
+Use `--metric process --app-id BUNDLE --duration 60s` for a running process
+(add `--launch` for an explicit foreground launch without terminating its existing process),
 or select `fps`, `network` or `notifications` for device events.
 CPU is a percentage of one core. Network byte counts are cumulative per
 connection serial. Sparse event streams can be quiet. Inspect the final

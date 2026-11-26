@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `1.6.1`
+Document revision: `1.6.2`
 
 Revised: `2026-11-26`
 
@@ -22,7 +22,10 @@ install/remove apps, read files, or invoke arbitrary developer services.
 The paired Mac resolves the app's bundle identifier to a running PID on the
 same Instruments connection used for process sampling. Only that PID's CPU and
 physical footprint leave the collector. The first process reading warms up
-the CPU counter. Sysmontap also requires a nonempty system attribute selection
+the CPU counter; it can already provide memory. Count CPU observations separately.
+An idle or suspended app can disappear from subsequent process updates. Missing
+rows do not represent zero CPU. The connection owner spans the entire requested
+sampling interval; only service negotiation uses the shorter setup timeout. Sysmontap also requires a nonempty system attribute selection
 on iOS 27. Request the static physical memory size and discard the system row. FPS, network counters and app state notifications have device
 scope. The sampling client receives bounded JSON lines and a final observation
 count, first-to-last coverage, elapsed time and dropped-message count. Disconnecting
@@ -30,7 +33,8 @@ the client closes the inner service while keeping RemotePairing available.
 
 The test runner accepts explicit methods, a whole installed bundle with optional
 exclusions, or a local Xcode-generated test specification. JSON and JUnit retain
-the individual case outcomes. Empty and interrupted runs fail verification.
+the individual case outcomes. On iOS 27, selection and exclusion encode the same
+Swift method, container and Objective-C method identifiers as Xcode. Empty and interrupted runs fail verification.
 
 ## Exact App installation identity
 

@@ -24,6 +24,11 @@ func TestSamplingScopesAndCommands(t *testing.T) {
 		t.Fatal("device-wide metric accepted an app")
 	}
 	req.BundleIdentifier = ""
+	req.Launch = true
+	if validateSample(&req) == nil {
+		t.Fatal("accepted foreground launch for device metrics")
+	}
+	req.Launch = false
 	if err := validateSample(&req); err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +45,7 @@ func TestTargetProcessAndMeasuredZero(t *testing.T) {
 		t.Fatal("other process attributed to target")
 	}
 	process["uint64{42}"] = []any{uint64(42), nil, uint64(8192)}
-	if _, ok := decodeSample("process", 42, msg); ok {
+	if obs, ok := decodeSample("process", 42, msg); !ok || obs.CPUPercent != nil || obs.PhysicalFootprintBytes == nil {
 		t.Fatal("missing CPU reported as zero")
 	}
 }

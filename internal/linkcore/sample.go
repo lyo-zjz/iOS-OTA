@@ -3,6 +3,7 @@ package linkcore
 import (
 	"context"
 	"fmt"
+	"github.com/danielpaulus/go-ios/ios/appservice"
 	dtx "github.com/danielpaulus/go-ios/ios/dtx_codec"
 	"github.com/danielpaulus/go-ios/ios/nskeyedarchiver"
 	"math"
@@ -11,6 +12,7 @@ import (
 )
 
 type SampleRequest struct {
+	Launch           bool   `json:"launch,omitempty"`
 	Metric           string `json:"metric"`
 	BundleIdentifier string `json:"bundle_identifier,omitempty"`
 	DurationSeconds  int    `json:"duration_seconds"`
@@ -35,6 +37,7 @@ type SampleSummary struct {
 	SampleRequest
 	PID             uint64  `json:"pid,omitempty"`
 	Count           int     `json:"observations"`
+	CPUReadings     int     `json:"cpu_readings,omitempty"`
 	CoverageSeconds float64 `json:"first_to_last_seconds"`
 	ElapsedSeconds  float64 `json:"elapsed_seconds"`
 	Dropped         uint64  `json:"dropped_messages"`
@@ -46,7 +49,7 @@ func validateSample(r *SampleRequest) error {
 	if r == nil || channelsByMetric[r.Metric] == "" || r.DurationSeconds < 1 || r.DurationSeconds > 1800 {
 		return coded("sample_request_invalid", "select a metric and duration from 1 to 1800 seconds", nil)
 	}
-	if (r.Metric == "process" && !validBundleIdentifier(r.BundleIdentifier)) || (r.Metric != "process" && r.BundleIdentifier != "") {
+	if (r.Metric == "process" && !validBundleIdentifier(r.BundleIdentifier)) || (r.Metric != "process" && (r.BundleIdentifier != "" || r.Launch)) {
 		return coded("sample_request_invalid", "only process sampling accepts and requires an app identifier", nil)
 	}
 	return nil
@@ -90,12 +93,23 @@ func (s *Session) Sample(ctx context.Context, r SampleRequest, emit func(SampleO
 	if err != nil {
 		return summary, err
 	}
+	if r.Launch {
+		apps, err := appservice.NewWithContext(setup, device)
+		if err != nil {
+			return summary, coded("sample_launch_failed", "could not open the device app service", err)
+		}
+		_, err = apps.LaunchApp(r.BundleIdentifier, []any{}, map[string]any{}, map[string]any{}, false)
+		apps.Close()
+		if err != nil {
+			return summary, coded("sample_launch_failed", "the device did not allow the app to open", err)
+		}
+	}
 	const service = "com.apple.instruments.dtservicehub"
 	if device.Rsd.GetPort(service) == 0 {
 		return summary, coded("sample_service_unavailable", "the paired device does not advertise Instruments", nil)
 	}
 	inbox := &sampleInbox{messages: make(chan receivedSample, 256)}
-	conn, err := dtx.NewTunnelConnectionWithDispatcher(setup, device, service, inbox)
+	conn, err := dtx.NewTunnelConnectionWithDispatcher(ctx, device, service, inbox)
 	if err != nil {
 		return summary, coded("sample_service_unavailable", "could not open Instruments on the active tunnel", err)
 	}
@@ -151,7 +165,7 @@ func (s *Session) Sample(ctx context.Context, r SampleRequest, emit func(SampleO
 		case <-conn.Closed():
 			return summary, coded("sample_connection_lost", "the Instruments service disconnected during sampling", conn.Err())
 		case <-timer.C:
-			if (r.Metric == "process" || r.Metric == "fps") && summary.Count == 0 {
+			if (r.Metric == "process" && summary.CPUReadings == 0) || (r.Metric == "fps" && summary.Count == 0) {
 				return summary, coded("sample_no_observations", "the device returned no usable "+r.Metric+" observations", nil)
 			}
 			if control != nil {
@@ -170,7 +184,7 @@ func (s *Session) Sample(ctx context.Context, r SampleRequest, emit func(SampleO
 			}
 			if warmup {
 				warmup = false
-				continue
+				obs.CPUPercent = nil
 			}
 			obs.At = msg.at.UTC()
 			obs.Metric = r.Metric
@@ -181,6 +195,9 @@ func (s *Session) Sample(ctx context.Context, r SampleRequest, emit func(SampleO
 				first = msg.at
 			}
 			summary.Count++
+			if obs.CPUPercent != nil {
+				summary.CPUReadings++
+			}
 			summary.CoverageSeconds = msg.at.Sub(first).Seconds()
 		}
 	}
@@ -245,11 +262,13 @@ func decodeSample(metric string, pid uint64, msg dtx.Message) (SampleObservation
 			}
 			cpu, cpuOK := sampleNumber(values[1])
 			mem, memOK := sampleInteger(values[2])
-			if !cpuOK || !memOK {
+			if !memOK {
 				continue
 			}
 			o.PID = pid
-			o.CPUPercent = &cpu
+			if cpuOK {
+				o.CPUPercent = &cpu
+			}
 			o.PhysicalFootprintBytes = &mem
 			return o, true
 		}
