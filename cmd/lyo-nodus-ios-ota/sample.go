@@ -35,5 +35,5 @@ func sample(args []string) error {
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, *duration+45*time.Second)
 	defer cancel()
-	return linkcore.Call(ctx, *profile, linkcore.Request{Command: "sample", Sample: &linkcore.SampleRequest{Launch: *launch, Metric: *metric, BundleIdentifier: *app, DurationSeconds: int(*duration / time.Second)}}, func(r linkcore.Response) { emit(r) })
+	return callAndEmit(ctx, *profile, linkcore.Request{Command: "sample", Sample: &linkcore.SampleRequest{Launch: *launch, Metric: *metric, BundleIdentifier: *app, DurationSeconds: int(*duration / time.Second)}})
 }

@@ -24,6 +24,20 @@ func emit(value any) {
 	_ = json.NewEncoder(os.Stdout).Encode(value)
 }
 
+var errResultReported = errors.New("device already returned a final error")
+
+func callAndEmit(ctx context.Context, profile string, request linkcore.Request) error {
+	reported := false
+	err := linkcore.Call(ctx, profile, request, func(r linkcore.Response) {
+		emit(r)
+		reported = r.Final && !r.OK
+	})
+	if reported {
+		return errors.Join(errResultReported, err)
+	}
+	return err
+}
+
 func required(value string, name string) error {
 	if value == "" {
 		return fmt.Errorf("%s is required", name)
@@ -150,7 +164,7 @@ func call(arguments []string, command string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	return linkcore.Call(ctx, *profile, request, func(response linkcore.Response) { emit(response) })
+	return callAndEmit(ctx, *profile, request)
 }
 
 func watch(arguments []string) error {
@@ -284,8 +298,10 @@ func run(arguments []string) error {
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
-		code, message := linkcore.ErrorDetails(err)
-		emit(map[string]any{"ok": false, "error_code": code, "error": message})
+		if !errors.Is(err, errResultReported) {
+			code, message := linkcore.ErrorDetails(err)
+			emit(map[string]any{"ok": false, "error_code": code, "error": message})
+		}
 		os.Exit(1)
 	}
 }

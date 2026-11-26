@@ -64,8 +64,8 @@ func runTests(arguments []string) error {
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, *timeout+15*time.Second)
 	defer cancel()
-	return linkcore.Call(ctx, *profile, linkcore.Request{Command: "run-tests", TestRun: &linkcore.TestRunRequest{
+	return callAndEmit(ctx, *profile, linkcore.Request{Command: "run-tests", TestRun: &linkcore.TestRunRequest{
 		Plan: *plan, All: *all, Unit: *unit, Skip: skip, AppID: *app, RunnerID: *runner, TestBundle: *bundle, Tests: tests, RequiredAttachments: attachments,
 		OutputDirectory: absolute, TimeoutSeconds: int(*timeout / time.Second), CaptureBindAddress: *captureBind,
-	}}, func(response linkcore.Response) { emit(response) })
+	}})
 }

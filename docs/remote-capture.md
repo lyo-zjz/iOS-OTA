@@ -1,6 +1,6 @@
 # Remote Capture
 
-Document revision: 1.6.2
+Document revision: 1.6.2-guide.1
 Revised: 2026-11-26
 Status: current iOS OTA capture contract
 
@@ -79,7 +79,8 @@ Use `--metric process --app-id BUNDLE --duration 60s` for a running process
 or select `fps`, `network` or `notifications` for device events.
 CPU is a percentage of one core. Network byte counts are cumulative per
 connection serial. Sparse event streams can be quiet. Inspect the final
-summary for elapsed time, observation coverage, count and drops.
+summary for elapsed time, observation coverage, count and drops. A failed run
+exits nonzero and emits its final result exactly once.
 
 ## Ownership and completion
 
