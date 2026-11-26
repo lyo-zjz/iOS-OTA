@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `1.6.0`
+Document revision: `1.6.1`
 
 Revised: `2026-11-26`
 
@@ -22,7 +22,8 @@ install/remove apps, read files, or invoke arbitrary developer services.
 The paired Mac resolves the app's bundle identifier to a running PID on the
 same Instruments connection used for process sampling. Only that PID's CPU and
 physical footprint leave the collector. The first process reading warms up
-the CPU counter. FPS, network counters and app state notifications have device
+the CPU counter. Sysmontap also requires a nonempty system attribute selection
+on iOS 27. Request the static physical memory size and discard the system row. FPS, network counters and app state notifications have device
 scope. The sampling client receives bounded JSON lines and a final observation
 count, first-to-last coverage, elapsed time and dropped-message count. Disconnecting
 the client closes the inner service while keeping RemotePairing available.

@@ -124,7 +124,7 @@ func (s *Session) Sample(ctx context.Context, r SampleRequest, emit func(SampleO
 	}
 	switch r.Metric {
 	case "process":
-		_, err = channel.MethodCallWithContext(setup, "setConfig:", map[string]any{"ur": 1000, "bm": 0, "procAttrs": []any{"pid", "cpuUsage", "physFootprint"}, "sysAttrs": []any{}, "cpuUsage": true, "physFootprint": true, "sampleInterval": 1000000000})
+		_, err = channel.MethodCallWithContext(setup, "setConfig:", map[string]any{"ur": 1000, "bm": 0, "procAttrs": []any{"pid", "cpuUsage", "physFootprint"}, "sysAttrs": []any{"physMemSize"}, "cpuUsage": true, "physFootprint": true, "sampleInterval": 1000000000})
 		if err == nil {
 			err = channel.MethodCallAsync("start")
 		}
