@@ -1,6 +1,6 @@
 # iOS OTA
 
-Documentation revision: `1.5.1`.
+Documentation revision: `1.6.0`.
 
 Mac background service: **Lyo Nodus iOS OTA** (`lyo-nodus-ios-ota`).
 The existing MacBook pairing remains **iOS OTA**. The independently paired
@@ -33,6 +33,25 @@ signed .app -> iOS OTA CLI -> owner-only Unix socket
                                       v
                               Tailscale -> iPhone
 ```
+
+### Remote testing and profiling
+
+Version 1.6.0 uses the daemon's verified device for a whole signed test bundle
+(`run-tests --all`), selected methods, skipped methods, native unit tests
+(`--unit`) or an Xcode-generated plan (`--xctestrun FILE`). Results include
+a JUnit XML report alongside the existing JSON, logs and attachments. Plan mode
+reads its targets, environment and selections from the plan. The referenced
+test products must already be installed on the phone.
+
+Use `sample --profile PROFILE --metric process --app-id dev.lyo.nodus
+--duration 60s` for a running app. Output is newline-delimited JSON, with the
+target PID, CPU percentage of one core and physical footprint in bytes when
+reported by iOS. FPS and network events describe device-wide developer service
+observations; application state notifications identify their reported app.
+Select them with `--metric fps`, `network` or `notifications`. Each run
+reports actual observation count and coverage. Interrupted connections and
+missing process samples are explicit. A request owns only its inner developer
+connection. Native Apple energy traces still use Performance Trace or Instruments.
 
 ### Exact installed version
 
