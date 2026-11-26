@@ -4,19 +4,26 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image/png"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/danielpaulus/go-ios/ios/junit"
 	"github.com/danielpaulus/go-ios/ios/testmanagerd"
 )
 
 type TestRunRequest struct {
+	Plan                string   `json:"xctestrun,omitempty"`
+	All                 bool     `json:"all,omitempty"`
+	Unit                bool     `json:"unit,omitempty"`
+	Skip                []string `json:"skip,omitempty"`
 	CaptureBindAddress  string   `json:"capture_bind_address,omitempty"`
 	AppID               string   `json:"app_id"`
 	RunnerID            string   `json:"runner_id"`
@@ -44,17 +51,25 @@ var testSelector = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*/test[A-Za-z0-9_]+
 var testBundleName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\.xctest$`)
 
 func validateTestRun(r *TestRunRequest) error {
-	if r == nil || !validBundleIdentifier(r.AppID) || !validBundleIdentifier(r.RunnerID) || !testBundleName.MatchString(r.TestBundle) {
-		return coded("test_request_invalid", "run-tests requires valid app, runner and test bundle identifiers", nil)
+	if r == nil || r.TimeoutSeconds < 30 || r.TimeoutSeconds > 1800 {
+		return coded("test_request_invalid", "provide a test request with a timeout of 30–1800 seconds", nil)
 	}
-	if len(r.Tests) == 0 || len(r.Tests) > 256 || r.TimeoutSeconds < 30 || r.TimeoutSeconds > 1800 {
-		return coded("test_request_invalid", "select 1–256 test methods and a timeout of 30–1800 seconds", nil)
+	if r.Plan != "" {
+		if !filepath.IsAbs(r.Plan) || filepath.Ext(r.Plan) != ".xctestrun" || r.AppID != "" || r.RunnerID != "" || r.TestBundle != "" || r.All || r.Unit || len(r.Tests)+len(r.Skip) > 0 || r.CaptureBindAddress != "" {
+			return coded("test_request_invalid", "the .xctestrun file owns test targets and selections", nil)
+		}
+		info, err := os.Stat(r.Plan)
+		if err != nil || !info.Mode().IsRegular() {
+			return coded("test_request_invalid", "test plan must be a readable regular file", err)
+		}
+	} else if !validBundleIdentifier(r.AppID) || !validBundleIdentifier(r.RunnerID) || !testBundleName.MatchString(r.TestBundle) || r.All == (len(r.Tests) > 0) || len(r.Tests)+len(r.Skip) > 256 {
+		return coded("test_request_invalid", "provide app, runner, test bundle and either selected methods or --all", nil)
 	}
 	if r.CaptureBindAddress != "" && !validCaptureBindAddress(r.CaptureBindAddress) {
 		return coded("test_request_invalid", "capture bind address must be a local Tailscale IP", nil)
 	}
 	seen := make(map[string]bool)
-	for _, selector := range r.Tests {
+	for _, selector := range append(append([]string{}, r.Tests...), r.Skip...) {
 		if !testSelector.MatchString(selector) || seen[selector] {
 			return coded("test_request_invalid", "test selectors must be unique Class/testMethod names", nil)
 		}
@@ -99,9 +114,12 @@ func (s *Session) RunTests(ctx context.Context, request TestRunRequest, log io.W
 		environment = map[string]any{"LYO_SWIFT_CAPTURE_URL": bridge.URL, "LYO_SWIFT_CAPTURE_TOKEN": bridge.Token}
 	}
 	listener := testmanagerd.NewTestListener(log, log, attachments)
+	if request.Plan != "" {
+		return testmanagerd.StartXCTestWithConfig(ctx, request.Plan, device, listener)
+	}
 	suites, err := testmanagerd.RunTestWithConfig(ctx, testmanagerd.TestConfig{
 		BundleId: request.AppID, TestRunnerBundleId: request.RunnerID,
-		XctestConfigName: request.TestBundle, TestsToRun: request.Tests,
+		XctestConfigName: request.TestBundle, TestsToRun: request.Tests, TestsToSkip: request.Skip, XcTest: request.Unit,
 		Device: device, Listener: listener, Env: environment,
 	})
 	if ctx.Err() != nil {
@@ -123,7 +141,13 @@ func verifyTestEvidence(result *TestRunResult, request TestRunRequest, attachmen
 				class = class[dot+1:]
 			}
 			selector := class + "/" + strings.TrimSuffix(test.MethodName, "()")
-			if test.Status != testmanagerd.StatusPassed || finished[selector] {
+			if len(request.Tests) == 0 && (test.Status == "skipped" || test.Status == testmanagerd.StatusExpectedFailure) {
+				continue
+			}
+			if slices.Contains(request.Skip, selector) {
+				return fmt.Errorf("excluded test %s ran", selector)
+			}
+			if test.Status != testmanagerd.StatusPassed || (len(request.Tests) > 0 && finished[selector]) {
 				return fmt.Errorf("test %s did not pass exactly once: %s %s", selector, test.Status, test.Err.Message)
 			}
 			finished[selector] = true
@@ -161,7 +185,10 @@ func verifyTestEvidence(result *TestRunResult, request TestRunRequest, attachmen
 			}
 		}
 	}
-	if len(finished) != len(request.Tests) {
+	if len(finished) == 0 {
+		return fmt.Errorf("no completed tests")
+	}
+	if len(request.Tests) > 0 && len(finished) != len(request.Tests) {
 		return fmt.Errorf("received %d completed tests for %d selected methods", len(finished), len(request.Tests))
 	}
 	for _, selector := range request.Tests {
@@ -211,6 +238,18 @@ func (d *Daemon) runTests(ctx context.Context, request TestRunRequest) (Response
 	if err == nil {
 		err = verifyTestEvidence(&result, request, attachments)
 	}
+	report, reportErr := os.OpenFile(filepath.Join(request.OutputDirectory, "junit.xml"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if reportErr == nil {
+		suites := result.Suites
+		if err != nil {
+			suites = append(slices.Clone(suites), testmanagerd.TestSuite{Name: "iOS OTA", TestCases: []testmanagerd.TestCase{{
+				ClassName: "iOS OTA", MethodName: "Run verification", Status: testmanagerd.StatusFailed,
+				Err: testmanagerd.TestError{Message: err.Error()},
+			}}})
+		}
+		reportErr = errors.Join(junit.Write(report, suites), report.Close())
+	}
+	err = errors.Join(err, reportErr)
 	result.FinishedAt = time.Now().UTC()
 	result.OK = err == nil
 	if err != nil {

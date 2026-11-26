@@ -1,7 +1,7 @@
 # Remote Capture
 
-Document revision: 1.3.0-guide.1
-Revised: 2026-09-12
+Document revision: 1.6.0
+Revised: 2026-11-26
 Status: current iOS OTA capture contract
 
 The earlier preview preparation restriction is superseded by the activation
@@ -18,7 +18,7 @@ version comes from the authenticated RSD handshake. Remote test execution does
 not consult Xcode destinations or local usbmuxd. WebDriverAgent is not used.
 
 Xcode builds and signs the app and its native XCTest runner. iOS OTA installs
-both bundles, then executes explicitly selected UI test methods. Tap and swipe
+the required products, then executes the selected methods, bundle or test plan. Tap and swipe
 are real XCTest events in that signed runner. This is a capture workflow, not a
 persistent general-purpose phone control server.
 
@@ -55,7 +55,7 @@ ios-ota run-tests \
 Repeat `--test` for each selected `Class/testMethod`, and
 `--require-attachment` for each required named PNG. The signed app and runner
 must already be installed. The timeout is bounded to 30 seconds through 30
-minutes. The daemon creates a new private directory containing `result.json`,
+minutes. The daemon creates a new private directory containing `result.json`, `junit.xml`,
 `runner.log` and an `attachments` directory. PNG bytes are preserved and receive
 `.png` extensions; names, test identities and paths are retained in the report.
 
@@ -64,6 +64,21 @@ status. Every required screenshot must exist and fully decode. A missing test,
 failed method, cancelled run, collector error or missing required PNG fails the
 command. Full error details remain in `result.json`; the CLI includes its path.
 Launch success alone is never acceptance evidence.
+
+For complete installed bundles use `--all`; `--skip Class/testMethod` excludes a method.
+Use `--unit` for an installed unit-test host. Alternatively, `--xctestrun FILE`
+reads an Xcode-generated test specification (format 1 or 2). The CLI and daemon
+share a host filesystem. An interruption, runner failure, or missing evidence
+is also recorded as a failure in JUnit.
+
+## Sampling
+
+`sample` streams device-reported observations over the same owner socket.
+Use `--metric process --app-id BUNDLE --duration 60s` for a running process,
+or select `fps`, `network` or `notifications` for device events.
+CPU is a percentage of one core. Network byte counts are cumulative per
+connection serial. Sparse event streams can be quiet. Inspect the final
+summary for elapsed time, observation coverage, count and drops.
 
 ## Ownership and completion
 

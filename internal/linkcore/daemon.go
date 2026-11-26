@@ -47,6 +47,7 @@ type Daemon struct {
 
 type sessionHandle interface {
 	OpenLocation(context.Context) (locationDriver, error)
+	Sample(context.Context, SampleRequest, func(SampleObservation) error) (SampleSummary, error)
 	Screenshot(context.Context) ([]byte, error)
 	RunTests(context.Context, TestRunRequest, io.Writer, string) ([]testmanagerd.TestSuite, error)
 	Close() error
@@ -280,6 +281,35 @@ func (d *Daemon) handleConnection(ctx context.Context, connection net.Conn) {
 	}
 	encoder := &safeEncoder{encoder: jsonEncoder(connection)}
 	switch request.Command {
+	case "sample":
+		sampleCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		go func() { _, _ = io.Copy(io.Discard, connection); cancel() }()
+		send := func(response Response) error {
+			_ = connection.SetWriteDeadline(time.Now().Add(10 * time.Second))
+			return encoder.Encode(response)
+		}
+		if !d.operationMu.TryLock() {
+			_ = send(errorResponse(coded("session_busy", "another operation owns the device session", nil)))
+			return
+		}
+		defer d.operationMu.Unlock()
+		session := d.currentSession()
+		if session == nil {
+			_ = send(errorResponse(coded("session_not_active", "no active RemotePairing session", nil)))
+			return
+		}
+		generation := d.Snapshot().Generation
+		summary, err := session.Sample(sampleCtx, *request.Sample, func(obs SampleObservation) error {
+			return send(Response{OK: true, Event: "sample", Observation: &obs, Generation: generation})
+		})
+		result := Response{OK: true, Final: true, Event: "sampling_finished"}
+		if err != nil {
+			result = errorResponse(err)
+		}
+		result.Summary = &summary
+		result.Generation = generation
+		_ = send(result)
 	case "run-tests":
 		testCtx, cancel := context.WithCancel(ctx)
 		defer cancel()

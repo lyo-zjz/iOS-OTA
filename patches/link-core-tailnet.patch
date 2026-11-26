@@ -296,17 +296,34 @@ index 0000000..e34f2c1
 +	}
 +}
 diff --git a/ios/dtx_codec/connection.go b/ios/dtx_codec/connection.go
-index 5057d4e..c42248a 100644
+index 5057d4e..bb24e86 100644
 --- a/ios/dtx_codec/connection.go
 +++ b/ios/dtx_codec/connection.go
-@@ -186 +186,5 @@ func NewTunnelConnection(device ios.DeviceEntry, serviceName string) (*Connectio
+@@ -186 +186,10 @@ func NewTunnelConnection(device ios.DeviceEntry, serviceName string) (*Connectio
 -	conn, err := ios.ConnectToServiceTunnelIface(device, serviceName)
 +	return NewTunnelConnectionContext(context.Background(), device, serviceName)
 +}
 +
 +func NewTunnelConnectionContext(ctx context.Context, device ios.DeviceEntry, serviceName string) (*Connection, error) {
++	return NewTunnelConnectionWithDispatcher(ctx, device, serviceName, nil)
++}
++
++// NewTunnelConnectionWithDispatcher installs the receiver before the device reader starts.
++func NewTunnelConnectionWithDispatcher(ctx context.Context, device ios.DeviceEntry, serviceName string, dispatcher Dispatcher) (*Connection, error) {
 +	conn, err := ios.ConnectToServiceTunnelIfaceContext(ctx, device, serviceName)
-@@ -257 +261,13 @@ func (dtxConn *Connection) ForChannelRequest(messageDispatcher Dispatcher) *Chan
+@@ -190,2 +199 @@ func NewTunnelConnection(device ios.DeviceEntry, serviceName string) (*Connectio
+-
+-	return newDtxConnection(conn)
++	return newDtxConnectionWithDispatcher(conn, dispatcher)
+@@ -194,0 +203,4 @@ func newDtxConnection(conn ios.DeviceConnectionInterface) (*Connection, error) {
++	return newDtxConnectionWithDispatcher(conn, nil)
++}
++
++func newDtxConnectionWithDispatcher(conn ios.DeviceConnectionInterface, dispatcher Dispatcher) (*Connection, error) {
+@@ -198 +210 @@ func newDtxConnection(conn ios.DeviceConnectionInterface) (*Connection, error) {
+-	dtxConnection := &Connection{deviceConnection: conn, channelCodeCounter: 1, requestChannelMessages: requestChannelMessages}
++	dtxConnection := &Connection{MessageDispatcher: dispatcher, deviceConnection: conn, channelCodeCounter: 1, requestChannelMessages: requestChannelMessages}
+@@ -257 +269,13 @@ func (dtxConn *Connection) ForChannelRequest(messageDispatcher Dispatcher) *Chan
 -	msg := <-dtxConn.requestChannelMessages
 +	channel, _ := dtxConn.ForChannelRequestContext(context.Background(), messageDispatcher)
 +	return channel
@@ -321,10 +338,10 @@ index 5057d4e..c42248a 100644
 +	case <-dtxConn.Closed():
 +		return nil, dtxConn.Err()
 +	}
-@@ -266 +282 @@ func (dtxConn *Connection) ForChannelRequest(messageDispatcher Dispatcher) *Chan
+@@ -266 +290 @@ func (dtxConn *Connection) ForChannelRequest(messageDispatcher Dispatcher) *Chan
 -	return channel
 +	return channel, nil
-@@ -281 +297,13 @@ func (dtxConn *Connection) AddDefaultChannelReceiver(messageDispatcher Dispatche
+@@ -281 +305,13 @@ func (dtxConn *Connection) AddDefaultChannelReceiver(messageDispatcher Dispatche
 -func (dtxConn *Connection) RequestChannelIdentifier(identifier string, messageDispatcher Dispatcher, opts ...ChannelOption) *Channel {
 +func (dtxConn *Connection) RequestChannelIdentifier(identifier string, dispatcher Dispatcher, opts ...ChannelOption) *Channel {
 +	ctx, cancel := context.WithTimeout(context.Background(), dtxConn.globalChannel.timeout)
@@ -339,7 +356,7 @@ index 5057d4e..c42248a 100644
 +// RequestChannelIdentifierContext preserves the caller's deadline and reports
 +// channel negotiation failure instead of treating an allocated channel as ready.
 +func (dtxConn *Connection) RequestChannelIdentifierContext(ctx context.Context, identifier string, dispatcher Dispatcher, opts ...ChannelOption) (*Channel, error) {
-@@ -286,2 +314,5 @@ func (dtxConn *Connection) RequestChannelIdentifier(identifier string, messageDi
+@@ -286,2 +322,5 @@ func (dtxConn *Connection) RequestChannelIdentifier(identifier string, messageDi
 -
 -	payload, _ := nskeyedarchiver.ArchiveBin(requestChannel)
 +	channel := &Channel{channelCode: code, channelName: identifier, messageIdentifier: 1, connection: dtxConn, messageDispatcher: dispatcher, responseWaiters: map[int]chan Message{}, defragmenters: map[int]*FragmentDecoder{}, timeout: 5 * time.Second}
@@ -347,7 +364,7 @@ index 5057d4e..c42248a 100644
 +	if err != nil {
 +		return channel, err
 +	}
-@@ -290,8 +321,7 @@ func (dtxConn *Connection) RequestChannelIdentifier(identifier string, messageDi
+@@ -290,8 +329,7 @@ func (dtxConn *Connection) RequestChannelIdentifier(identifier string, messageDi
 -	arch, _ := nskeyedarchiver.ArchiveBin(identifier)
 -	auxiliary.AddBytes(arch)
 -	golog.Debug("Requesting channel", "module", logModule, "channel_id", identifier)
@@ -363,17 +380,17 @@ index 5057d4e..c42248a 100644
 +	if ctx.Err() != nil {
 +		return channel, ctx.Err()
 +	}
-@@ -299 +329,4 @@ func (dtxConn *Connection) RequestChannelIdentifier(identifier string, messageDi
+@@ -299 +337,4 @@ func (dtxConn *Connection) RequestChannelIdentifier(identifier string, messageDi
 -		golog.Error("failed requesting channel", "module", logModule, "channel_id", identifier, "error", err)
 +		return channel, err
 +	}
 +	if reply.HasError() {
 +		return channel, fmt.Errorf("channel %s was rejected", identifier)
-@@ -301,3 +333,0 @@ func (dtxConn *Connection) RequestChannelIdentifier(identifier string, messageDi
+@@ -301,3 +341,0 @@ func (dtxConn *Connection) RequestChannelIdentifier(identifier string, messageDi
 -	golog.Debug("Channel open", "module", logModule, "channel_id", identifier)
 -	channel := &Channel{channelCode: code, channelName: identifier, messageIdentifier: 1, connection: dtxConn, messageDispatcher: messageDispatcher, responseWaiters: map[int]chan Message{}, defragmenters: map[int]*FragmentDecoder{}, timeout: 5 * time.Second}
 -	dtxConn.activeChannels.Store(code, channel)
-@@ -307,2 +337,2 @@ func (dtxConn *Connection) RequestChannelIdentifier(identifier string, messageDi
+@@ -307,2 +345,2 @@ func (dtxConn *Connection) RequestChannelIdentifier(identifier string, messageDi
 -
 -	return channel
 +	dtxConn.activeChannels.Store(code, channel)
@@ -1192,13 +1209,57 @@ index 321bb91..7daec63 100644
 +	defer w.mu.Unlock()
 +	return w.writer.Write(data)
 +}
+diff --git a/ios/testmanagerd/xctestrunutils.go b/ios/testmanagerd/xctestrunutils.go
+index 13a005c..c93b780 100755
+--- a/ios/testmanagerd/xctestrunutils.go
++++ b/ios/testmanagerd/xctestrunutils.go
+@@ -9,0 +10 @@ import (
++	"slices"
+@@ -26,0 +28 @@ type schemeData struct {
++	IsEnabled                       *bool
+@@ -39,0 +42 @@ type testConfiguration struct {
++	IsEnabled   *bool
+@@ -142 +145,3 @@ func parseVersion1(xctestrunFile []byte) ([]testConfiguration, error) {
+-	for key, value := range pListRoot {
++	var targets []schemeData
++	for _, key := range slices.Sorted(maps.Keys(pListRoot)) {
++		value := pListRoot[key]
+@@ -167,5 +172,6 @@ func parseVersion1(xctestrunFile []byte) ([]testConfiguration, error) {
+-		// Convert the return type to table of testConfiguration
+-		return []testConfiguration{{
+-			Name:        "", // No specific name available, leaving it empty
+-			TestTargets: []schemeData{schemeParsed},
+-		}}, nil
++		if schemeParsed.TestHostBundleIdentifier != "" {
++			targets = append(targets, schemeParsed)
++		}
++	}
++	if len(targets) == 0 {
++		return nil, fmt.Errorf("test specification contains no runnable targets")
+@@ -173 +179 @@ func parseVersion1(xctestrunFile []byte) ([]testConfiguration, error) {
+-	return []testConfiguration{}, nil
++	return []testConfiguration{{TestTargets: targets}}, nil
 diff --git a/ios/testmanagerd/xcuitestrunner.go b/ios/testmanagerd/xcuitestrunner.go
-index 287d5d5..4adb54b 100644
+index 287d5d5..964694d 100644
 --- a/ios/testmanagerd/xcuitestrunner.go
 +++ b/ios/testmanagerd/xcuitestrunner.go
 @@ -11,0 +12 @@ import (
 +	"time"
-@@ -323 +324,12 @@ func StartXCTestWithConfig(ctx context.Context, xctestrunFilePath string, device
+@@ -297 +298,4 @@ func StartXCTestWithConfig(ctx context.Context, xctestrunFilePath string, device
+-	installedApps := getUserInstalledApps(err, device)
++	installedApps, err := getUserInstalledApps(ctx, device)
++	if err != nil {
++		return nil, fmt.Errorf("reading installed test products: %w", err)
++	}
+@@ -299,0 +304,3 @@ func StartXCTestWithConfig(ctx context.Context, xctestrunFilePath string, device
++		if xctestSpecification.IsEnabled != nil && !*xctestSpecification.IsEnabled {
++			continue
++		}
+@@ -300,0 +308,3 @@ func StartXCTestWithConfig(ctx context.Context, xctestrunFilePath string, device
++			if r.IsEnabled != nil && !*r.IsEnabled {
++				continue
++			}
+@@ -323 +333,12 @@ func StartXCTestWithConfig(ctx context.Context, xctestrunFilePath string, device
 -func RunTestWithConfig(ctx context.Context, testConfig TestConfig) ([]TestSuite, error) {
 +func RunTestWithConfig(ctx context.Context, testConfig TestConfig) (suites []TestSuite, runErr error) {
 +	if err := ctx.Err(); err != nil {
@@ -1212,22 +1273,22 @@ index 287d5d5..4adb54b 100644
 +			runErr = errors.Join(runErr, ctx.Err())
 +		}
 +	}()
-@@ -351 +363,4 @@ func runXUITestWithBundleIdsXcode15Ctx(
+@@ -351 +372,4 @@ func runXUITestWithBundleIdsXcode15Ctx(
 -	conn1, err := dtx.NewTunnelConnection(config.Device, testmanagerdiOS17)
 +	ctx, cancel := context.WithCancel(ctx)
 +	defer cancel()
 +	defer config.Listener.resultSnapshot()
 +	conn1, err := dtx.NewTunnelConnectionContext(ctx, config.Device, testmanagerdiOS17)
-@@ -357 +372 @@ func runXUITestWithBundleIdsXcode15Ctx(
+@@ -357 +381 @@ func runXUITestWithBundleIdsXcode15Ctx(
 -	conn2, err := dtx.NewTunnelConnection(config.Device, testmanagerdiOS17)
 +	conn2, err := dtx.NewTunnelConnectionContext(ctx, config.Device, testmanagerdiOS17)
-@@ -363 +378 @@ func runXUITestWithBundleIdsXcode15Ctx(
+@@ -363 +387 @@ func runXUITestWithBundleIdsXcode15Ctx(
 -	installationProxy, err := installationproxy.New(config.Device)
 +	installationProxy, err := installationproxy.NewWithContext(ctx, config.Device)
-@@ -413 +428 @@ func runXUITestWithBundleIdsXcode15Ctx(
+@@ -413 +437 @@ func runXUITestWithBundleIdsXcode15Ctx(
 -	appserviceConn, err := appservice.New(config.Device)
 +	appserviceConn, err := appservice.NewWithContext(ctx, config.Device)
-@@ -424 +439,6 @@ func runXUITestWithBundleIdsXcode15Ctx(
+@@ -424 +448,6 @@ func runXUITestWithBundleIdsXcode15Ctx(
 -	defer testRunnerLaunch.Close()
 +	defer stopRemoteTestRunner(config.Device, testRunnerLaunch.Pid)
 +	logDone := make(chan struct{})
@@ -1235,22 +1296,22 @@ index 287d5d5..4adb54b 100644
 +		testRunnerLaunch.Close()
 +		<-logDone
 +	}()
-@@ -425,0 +446 @@ func runXUITestWithBundleIdsXcode15Ctx(
+@@ -425,0 +455 @@ func runXUITestWithBundleIdsXcode15Ctx(
 +		defer close(logDone)
-@@ -441,0 +463,3 @@ func runXUITestWithBundleIdsXcode15Ctx(
+@@ -441,0 +472,3 @@ func runXUITestWithBundleIdsXcode15Ctx(
 +	if err := requireAuthorizedTestSession(authorized); err != nil {
 +		return nil, err
 +	}
-@@ -444 +468 @@ func runXUITestWithBundleIdsXcode15Ctx(
+@@ -444 +477 @@ func runXUITestWithBundleIdsXcode15Ctx(
 -	ideInterfaceChannel := ideDaemonProxy1.dtxConnection.ForChannelRequest(proxyDispatcher{id: "dtxproxy:XCTestDriverInterface:XCTestManager_IDEInterface", testListener: noopTestListener()})
 +	ideInterfaceChannel, err := ideDaemonProxy1.dtxConnection.ForChannelRequestContext(ctx, proxyDispatcher{id: "dtxproxy:XCTestDriverInterface:XCTestManager_IDEInterface", testListener: noopTestListener()})
-@@ -445,0 +470,3 @@ func runXUITestWithBundleIdsXcode15Ctx(
+@@ -445,0 +479,3 @@ func runXUITestWithBundleIdsXcode15Ctx(
 +	if err != nil {
 +		return nil, fmt.Errorf("waiting for XCTest driver channel: %w", err)
 +	}
-@@ -469,0 +497 @@ func runXUITestWithBundleIdsXcode15Ctx(
+@@ -469,0 +506 @@ func runXUITestWithBundleIdsXcode15Ctx(
 +		config.Listener.FinishWithError(ctx.Err())
-@@ -472,8 +499,0 @@ func runXUITestWithBundleIdsXcode15Ctx(
+@@ -472,8 +508,0 @@ func runXUITestWithBundleIdsXcode15Ctx(
 -	golog.Info("Killing test runner", "module", logModule, "udid", config.Device.Properties.SerialNumber, "pid", testRunnerLaunch.Pid)
 -	err = killTestRunner(appserviceConn, testRunnerLaunch.Pid)
 -	if err != nil {
@@ -1259,7 +1320,7 @@ index 287d5d5..4adb54b 100644
 -		golog.Info("Test runner killed with success", "module", logModule, "udid", config.Device.Properties.SerialNumber)
 -	}
 -
-@@ -482 +502,24 @@ func runXUITestWithBundleIdsXcode15Ctx(
+@@ -482 +511,24 @@ func runXUITestWithBundleIdsXcode15Ctx(
 -	return config.Listener.TestSuites, config.Listener.err
 +	return config.Listener.resultSnapshot()
 +}
@@ -1285,6 +1346,25 @@ index 287d5d5..4adb54b 100644
 +	if err := killTestRunner(service, pid); err != nil {
 +		golog.Debug("test runner cleanup did not kill a process", "module", logModule, "error", err)
 +	}
+@@ -705,2 +757,2 @@ func getappInfo(bundleID string, apps []installationproxy.AppInfo) (appInfo, err
+-func getUserInstalledApps(err error, device ios.DeviceEntry) []installationproxy.AppInfo {
+-	svc, err := installationproxy.New(device)
++func getUserInstalledApps(ctx context.Context, device ios.DeviceEntry) ([]installationproxy.AppInfo, error) {
++	svc, err := installationproxy.NewWithContext(ctx, device)
+@@ -708,2 +760 @@ func getUserInstalledApps(err error, device ios.DeviceEntry) []installationproxy
+-		golog.Debug("we couldn't create ios device connection", "module", logModule, "udid", device.Properties.SerialNumber, "error", err)
+-		return nil
++		return nil, err
+@@ -712,6 +763,3 @@ func getUserInstalledApps(err error, device ios.DeviceEntry) []installationproxy
+-	installedApps, err := svc.BrowseUserApps()
+-	if err != nil {
+-		golog.Debug("we couldn't fetch the installed user apps", "module", logModule, "udid", device.Properties.SerialNumber, "error", err)
+-		return nil
+-	}
+-	return installedApps
++	stop := context.AfterFunc(ctx, svc.Close)
++	defer stop()
++	return svc.BrowseUserApps()
 diff --git a/ios/tunnel/codec.go b/ios/tunnel/codec.go
 index c821983..6fa94b7 100644
 --- a/ios/tunnel/codec.go

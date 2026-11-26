@@ -1,8 +1,8 @@
 # iOS OTA Architecture
 
-Document revision: `1.5.3`
+Document revision: `1.6.0`
 
-Revised: `2026-11-06`
+Revised: `2026-11-26`
 
 ## Decision
 
@@ -16,6 +16,20 @@ The CLI is a short-lived client. It communicates only through a profile-scoped,
 owner-only Unix socket. An explicitly configured location-only HTTPS endpoint
 accepts a device-scoped credential on the host Tailnet address. It cannot
 install/remove apps, read files, or invoke arbitrary developer services.
+
+## Developer diagnostics
+
+The paired Mac resolves the app's bundle identifier to a running PID on the
+same Instruments connection used for process sampling. Only that PID's CPU and
+physical footprint leave the collector. The first process reading warms up
+the CPU counter. FPS, network counters and app state notifications have device
+scope. The sampling client receives bounded JSON lines and a final observation
+count, first-to-last coverage, elapsed time and dropped-message count. Disconnecting
+the client closes the inner service while keeping RemotePairing available.
+
+The test runner accepts explicit methods, a whole installed bundle with optional
+exclusions, or a local Xcode-generated test specification. JSON and JUnit retain
+the individual case outcomes. Empty and interrupted runs fail verification.
 
 ## Exact App installation identity
 

@@ -276,6 +276,9 @@ see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 ## 中文
 
+1.6.0 新增真机采样。通过已配对 Mac 执行 `sample --profile PROFILE --metric process --app-id dev.lyo.nodus --duration 60s`，可读取正在运行的 Nodus 进程 CPU 和物理内存占用。整机 FPS、网络事件和应用状态分别使用 `fps`、`network`、`notifications`。每次返回实际条数和覆盖时间。XCTest 支持整套、单元测试、排除指定方法及 Xcode 生成的 .xctestrun 文件，结果同时写入 JSON 和 JUnit XML。
+
+
 iOS OTA 用于在局域网之外安装由 Xcode 构建的 App。它通过 Tailscale
 持续保有一条经过认证的 Apple RemotePairing 隧道，使 Mac 上由 Xcode 构建并
 签名的 iOS App，可以在已配对的 iPhone 从 Wi-Fi 切换到 5G 后继续安装。

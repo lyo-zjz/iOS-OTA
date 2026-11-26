@@ -1,6 +1,7 @@
 package linkcore
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 )
 
 type Request struct {
+	Sample           *SampleRequest  `json:"sample,omitempty"`
 	TestRun          *TestRunRequest `json:"test_run,omitempty"`
 	Command          string          `json:"command"`
 	AppPath          string          `json:"app_path,omitempty"`
@@ -20,6 +22,8 @@ type Request struct {
 }
 
 type Response struct {
+	Observation *SampleObservation `json:"observation,omitempty"`
+	Summary     *SampleSummary     `json:"summary,omitempty"`
 	*AppReadback
 	ResultPath      string `json:"result_path,omitempty"`
 	TestCount       int    `json:"test_count,omitempty"`
@@ -136,6 +140,26 @@ func Call(ctx context.Context, profilePath string, request Request, onResponse f
 	if err := json.NewEncoder(connection).Encode(request); err != nil {
 		return coded("control_request_failed", "could not send control request", err)
 	}
+	if request.Command == "sample" {
+		scanner := bufio.NewScanner(connection)
+		scanner.Buffer(make([]byte, 4096), 1<<20)
+		for scanner.Scan() {
+			var response Response
+			if err := json.Unmarshal(scanner.Bytes(), &response); err != nil {
+				return coded("control_response_failed", "invalid sampling response", err)
+			}
+			if onResponse != nil {
+				onResponse(response)
+			}
+			if response.Final {
+				if !response.OK {
+					return coded(response.ErrorCode, response.Error, nil)
+				}
+				return nil
+			}
+		}
+		return coded("control_response_failed", "sampling ended without a final report", scanner.Err())
+	}
 	decoder := json.NewDecoder(io.LimitReader(connection, 1<<20))
 	for {
 		var response Response
@@ -197,6 +221,15 @@ func writeOneResponse(writer io.Writer, response Response) error {
 }
 
 func validateCommand(request Request) error {
+	if request.Command == "sample" {
+		if request.AppPath != "" || request.BundleIdentifier != "" || request.TestRun != nil {
+			return coded("control_request_invalid", "sample accepts only a sampling request", nil)
+		}
+		return validateSample(request.Sample)
+	}
+	if request.Sample != nil {
+		return coded("control_request_invalid", "sampling options require sample", nil)
+	}
 	if request.Command == "run-tests" {
 		if request.AppPath != "" || request.BundleIdentifier != "" {
 			return coded("control_request_invalid", "run-tests accepts only test_run", nil)

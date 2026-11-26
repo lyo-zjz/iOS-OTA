@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -200,5 +201,58 @@ func TestRunClientDisconnectCancelsOnlyInnerOperation(t *testing.T) {
 	}
 	if session.closed.Load() != 0 {
 		t.Fatal("client disconnect closed outer tunnel")
+	}
+}
+
+func TestPlanAndBundleSelection(t *testing.T) {
+	r := testRunRequest(t)
+	r.Tests = nil
+	r.All = true
+	r.Unit = true
+	r.Skip = []string{"CaptureTests/testOther"}
+	if err := validateTestRun(&r); err != nil {
+		t.Fatal(err)
+	}
+	result := TestRunResult{Suites: passedSuite()}
+	if err := verifyTestEvidence(&result, r, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	r.Skip = []string{"CaptureTests/testTap"}
+	if err := verifyTestEvidence(&result, r, t.TempDir()); err == nil {
+		t.Fatal("excluded method ran")
+	}
+	plan := filepath.Join(t.TempDir(), "Example.xctestrun")
+	if err := os.WriteFile(plan, []byte("test fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	r.Plan = plan
+	if err := validateTestRun(&r); err == nil {
+		t.Fatal("plan mixed with target overrides")
+	}
+	r = TestRunRequest{Plan: plan, OutputDirectory: r.OutputDirectory, TimeoutSeconds: 30}
+	if err := validateTestRun(&r); err != nil {
+		t.Fatal(err)
+	}
+	result = TestRunResult{Suites: append(passedSuite(), passedSuite()...)}
+	if err := verifyTestEvidence(&result, r, t.TempDir()); err != nil || result.Passed != 2 {
+		t.Fatalf("%+v %v", result, err)
+	}
+}
+
+func TestJUnitContainsDeviceFailure(t *testing.T) {
+	daemon := testDaemon(t)
+	daemon.session = &fakeSession{runTests: func(context.Context, TestRunRequest, io.Writer, string) ([]testmanagerd.TestSuite, error) {
+		cases := passedSuite()
+		cases[0].TestCases[0].Status = testmanagerd.StatusFailed
+		return cases, nil
+	}}
+	req := testRunRequest(t)
+	r, err := daemon.runTests(context.Background(), req)
+	if err != nil || r.OK {
+		t.Fatalf("%+v %v", r, err)
+	}
+	report, err := os.ReadFile(filepath.Join(req.OutputDirectory, "junit.xml"))
+	if err != nil || !strings.Contains(string(report), "<failure") {
+		t.Fatalf("no failure report: %s %v", report, err)
 	}
 }

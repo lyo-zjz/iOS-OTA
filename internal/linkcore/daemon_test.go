@@ -14,6 +14,7 @@ import (
 )
 
 type fakeSession struct {
+	sample       func(context.Context, SampleRequest, func(SampleObservation) error) (SampleSummary, error)
 	runTests     func(context.Context, TestRunRequest, io.Writer, string) ([]testmanagerd.TestSuite, error)
 	screenshot   func(context.Context) ([]byte, error)
 	closed       atomic.Int32
@@ -33,6 +34,13 @@ func (s *fakeSession) RunTests(ctx context.Context, request TestRunRequest, log 
 		return s.runTests(ctx, request, log, attachments)
 	}
 	return nil, nil
+}
+
+func (s *fakeSession) Sample(ctx context.Context, r SampleRequest, emit func(SampleObservation) error) (SampleSummary, error) {
+	if s.sample != nil {
+		return s.sample(ctx, r, emit)
+	}
+	return SampleSummary{}, nil
 }
 
 func (s *fakeSession) Screenshot(ctx context.Context) ([]byte, error) {
