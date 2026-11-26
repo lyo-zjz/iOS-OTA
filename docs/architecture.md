@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `1.6.2`
+Document revision: `1.6.2-acceptance.1`
 
 Revised: `2026-11-26`
 
@@ -35,6 +35,26 @@ The test runner accepts explicit methods, a whole installed bundle with optional
 exclusions, or a local Xcode-generated test specification. JSON and JUnit retain
 the individual case outcomes. On iOS 27, selection and exclusion encode the same
 Swift method, container and Objective-C method identifiers as Xcode. Empty and interrupted runs fail verification.
+
+### November 26 device acceptance
+
+Mac mini activated the Darwin arm64 1.6.2 binary after Chicago Garage readback
+and a passing [release test run](https://github.com/lyo-zjz/iOS-OTA/actions/runs/45898305026).
+The paired iPhone reported Nodus 3.19.0 (428). A foreground launch and 60-second
+process run via the production CLI returned 50 observations including 49 CPU
+readings, spanning 50.98 seconds, with zero receiver drops. CPU averaged 35.34%
+of one core over the readings; median physical footprint was 210.54 MiB.
+The displayed page and energy consumption were not recorded. Independent
+five-second subscriptions returned 5 FPS samples, 193 networking events and
+58 app-state events.
+
+An Xcode-generated unit test specification completed both fixture methods over
+the tunnel. The 1.6.2 device implementation executed exactly one method when
+the other was excluded. The device returned an automation-mode enable timeout
+for the UI runner, also reproduced by native Xcode on the same phone. Later
+locked-device attempts to launch the unit host failed and produced a failing
+report. Both disposable fixture apps were uninstalled and their absence
+confirmed. Nodus remained installed and the Mini session remained active.
 
 ## Exact App installation identity
 
