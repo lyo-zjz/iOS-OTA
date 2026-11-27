@@ -1,7 +1,7 @@
 # Remote Capture
 
-Document revision: 1.6.2-guide.1
-Revised: 2026-11-26
+Document revision: 1.6.3
+Revised: 2026-11-27
 Status: current iOS OTA capture contract
 
 The earlier preview preparation restriction is superseded by the activation
@@ -70,6 +70,12 @@ Use `--unit` for an installed unit-test host. Alternatively, `--xctestrun FILE`
 reads an Xcode-generated test specification (format 1 or 2). The CLI and daemon
 share a host filesystem. An interruption, runner failure, or missing evidence
 is also recorded as a failure in JUnit.
+
+An automation-mode startup timeout is reported by the device before any test
+method begins. The UI Automation setting, device unlock and the authorization
+of an individual XCTest session are separate observations. Consult device
+testmanagerd and LocalAuthentication events for the failed session before
+attributing the timeout to a setting.
 
 ## Sampling
 

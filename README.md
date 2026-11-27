@@ -1,6 +1,6 @@
 # iOS OTA
 
-Documentation revision: `1.6.2`.
+Documentation revision: `1.6.3`.
 
 Mac background service: **Lyo Nodus iOS OTA** (`lyo-nodus-ios-ota`).
 The existing MacBook pairing remains **iOS OTA**. The independently paired
@@ -36,7 +36,7 @@ signed .app -> iOS OTA CLI -> owner-only Unix socket
 
 ### Remote testing and profiling
 
-Version 1.6.2 uses the daemon's verified device for a whole signed test bundle
+Version 1.6.3 uses the daemon's verified device for a whole signed test bundle
 (`run-tests --all`), selected methods, skipped methods, native unit tests
 (`--unit`) or an Xcode-generated plan (`--xctestrun FILE`). Results include
 a JUnit XML report alongside the existing JSON, logs and attachments. Plan mode
@@ -276,7 +276,7 @@ see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 ## 中文
 
-1.6.2 支持真机采样。通过已配对 Mac 执行 `sample --profile PROFILE --metric process --app-id dev.lyo.nodus --duration 60s`，可读取正在运行的 Nodus 进程 CPU 和物理内存占用。整机 FPS、网络事件和应用状态分别使用 `fps`、`network`、`notifications`。每次返回实际条数和覆盖时间。XCTest 支持整套、单元测试、排除指定方法及 Xcode 生成的 .xctestrun 文件，结果同时写入 JSON 和 JUnit XML。
+1.6.3 支持真机采样。通过已配对 Mac 执行 `sample --profile PROFILE --metric process --app-id dev.lyo.nodus --duration 60s`，可读取正在运行的 Nodus 进程 CPU 和物理内存占用。整机 FPS、网络事件和应用状态分别使用 `fps`、`network`、`notifications`。每次返回实际条数和覆盖时间。XCTest 支持整套、单元测试、排除指定方法及 Xcode 生成的 .xctestrun 文件，结果同时写入 JSON 和 JUnit XML。
 
 
 iOS OTA 用于在局域网之外安装由 Xcode 构建的 App。它通过 Tailscale

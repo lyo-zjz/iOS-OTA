@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `1.6.2-acceptance.1`
+Document revision: `1.6.3`
 
 Revised: `2026-11-26`
 
@@ -33,8 +33,8 @@ the client closes the inner service while keeping RemotePairing available.
 
 The test runner accepts explicit methods, a whole installed bundle with optional
 exclusions, or a local Xcode-generated test specification. JSON and JUnit retain
-the individual case outcomes. On iOS 27, selection and exclusion encode the same
-Swift method, container and Objective-C method identifiers as Xcode. Empty and interrupted runs fail verification.
+the individual case outcomes. Each explicitly selected XCTest method is sent once. On iOS 27 only exclusions
+expand to Swift method, container and Objective-C method identifiers. Empty and interrupted runs fail verification.
 
 ### November 26 device acceptance
 

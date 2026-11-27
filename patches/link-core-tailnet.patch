@@ -703,25 +703,25 @@ index 0000000..cc7f3a4
 +	}
 +}
 diff --git a/ios/nskeyedarchiver/objectivec_classes.go b/ios/nskeyedarchiver/objectivec_classes.go
-index 9c0e560..4e7673f 100644
+index 9c0e560..93450b9 100644
 --- a/ios/nskeyedarchiver/objectivec_classes.go
 +++ b/ios/nskeyedarchiver/objectivec_classes.go
 @@ -5,0 +6 @@ import (
 +	"strings"
 @@ -108 +109 @@ func NewXCTestConfiguration(
 -		testIdentifiersToRunEntry = createTestIdentifierSet(productModuleName, testsToRun)
-+		testIdentifiersToRunEntry = createTestIdentifierSet(testsToRun, version.Major() >= 27)
++		testIdentifiersToRunEntry = createTestIdentifierSet(testsToRun, false)
 @@ -114 +115 @@ func NewXCTestConfiguration(
 -		testIdentifiersToSkipEntry = createTestIdentifierSet(productModuleName, testsToSkip)
 +		testIdentifiersToSkipEntry = createTestIdentifierSet(testsToSkip, version.Major() >= 27)
 @@ -181 +182 @@ func NewXCTestConfiguration(
 -func createTestIdentifierSet(productModuleName string, tests []string) XCTTestIdentifierSet {
-+func createTestIdentifierSet(tests []string, swiftMethods bool) XCTTestIdentifierSet {
++func createTestIdentifierSet(tests []string, expandSkippedMethods bool) XCTTestIdentifierSet {
 @@ -205 +206,6 @@ func createTestIdentifierSet(productModuleName string, tests []string) XCTTestId
 -			components = append(components, method)
 +			components = append(components, strings.TrimSuffix(method, "()"))
-+			if swiftMethods {
-+				// Xcode 27 expands a method filter to Swift leaf, container and ObjC leaf.
++			if expandSkippedMethods {
++				// An exclusion must match all three iOS 27 forms. Including all three executes a selected XCTest three times.
 +				testsIdentifiersConfig = append(testsIdentifiersConfig,
 +					XCTTestIdentifier{O: 6, C: components}, XCTTestIdentifier{O: 3, C: components})
 +			}
@@ -784,6 +784,43 @@ index 3006d28..67b6639 100644
 @@ -229 +228 @@ func extractDictionary(object map[string]interface{}, objects []interface{}, dep
 -		golog.Warn("non string key dict found, lazy decoding by converting keys to strings :-), fix later", "module", logModule)
 +		// Instruments indexes its process rows by numeric PID.
+diff --git a/ios/nskeyedarchiver/xctest_method_selection_test.go b/ios/nskeyedarchiver/xctest_method_selection_test.go
+new file mode 100644
+index 0000000..81b0353
+--- /dev/null
++++ b/ios/nskeyedarchiver/xctest_method_selection_test.go
+@@ -0,0 +1,31 @@
++package nskeyedarchiver
++
++import (
++	"reflect"
++	"testing"
++
++	"github.com/Masterminds/semver"
++	"github.com/google/uuid"
++)
++
++func TestXCTest27SelectsOneMethodAndExcludesAllIdentifierForms(t *testing.T) {
++	config := NewXCTestConfiguration("Checks", uuid.New(), "dev.example.Probe", "/Probe.app", "/Checks.xctest", []string{"BridgeChecks/testTap"}, []string{"BridgeChecks/testOther"}, false, semver.MustParse("27.0"))
++	for _, tc := range []struct {
++		key, method string
++		options     []uint64
++	}{
++		{"testIdentifiersToRun", "testTap", []uint64{2}},
++		{"testIdentifiersToSkip", "testOther", []uint64{6, 3, 2}},
++	} {
++		entries := config.contents[tc.key].(XCTTestIdentifierSet).Identifiers.Values
++		if len(entries) != len(tc.options) {
++			t.Fatalf("%s encoded %d entries, want %d", tc.key, len(entries), len(tc.options))
++		}
++		for i, entry := range entries {
++			id := entry.(XCTTestIdentifier)
++			if id.O != tc.options[i] || !reflect.DeepEqual(id.C, []string{"BridgeChecks", tc.method}) {
++				t.Errorf("%s: unexpected identifier %+v", tc.key, id)
++			}
++		}
++	}
++}
 diff --git a/ios/openstdio/service.go b/ios/openstdio/service.go
 index 4bc12fd..a82b058 100644
 --- a/ios/openstdio/service.go
