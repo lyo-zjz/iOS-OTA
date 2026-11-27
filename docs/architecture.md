@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `1.6.3`
+Document revision: `1.6.3-acceptance.1`
 
 Revised: `2026-11-26`
 
@@ -55,6 +55,28 @@ for the UI runner, also reproduced by native Xcode on the same phone. Later
 locked-device attempts to launch the unit host failed and produced a failing
 report. Both disposable fixture apps were uninstalled and their absence
 confirmed. Nodus remained installed and the Mini session remained active.
+
+### November 27 UI automation diagnosis and acceptance
+
+The November 26 OTA and native Xcode failures reached the iPhone's test
+manager. At 21:21:25 UTC the device required local authentication. Its
+privacy service could not construct a Face ID identity for Apple's
+`com.apple.testmanagerd`. LocalAuthentication presented the device passcode
+screen. The runner timed out 60 seconds later; at 21:23:42 authentication
+returned code −4 (canceled). The native Xcode run followed the same sequence,
+waiting at 21:27:36, timing out at 21:28:36 and recording system cancellation
+at 21:29:17. These events do not establish that the owner disabled any setting.
+
+During the November 27 reproduction the device authenticated in 2.7 seconds.
+An independent 1.6.2 bug then ran a single selected Swift XCTest three times
+and rejected the result. The individual executions each passed. Version
+1.6.3 sends one identifier for an included method and retains all three iOS
+27 forms for exclusions. Mac mini activated the Garage readback after the
+[release tests](https://github.com/lyo-zjz/iOS-OTA/actions/runs/45937633943).
+On the paired iPhone, the explicitly selected method and Xcode-generated
+specification each ran once and passed. In each run the native XCTest tapped a
+fixture button and verified that its count changed from zero to one. Both
+fixtures were removed and the OTA service was confirmed active afterwards.
 
 ## Exact App installation identity
 
