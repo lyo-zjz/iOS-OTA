@@ -8,6 +8,8 @@ Mac mini entry is **iOS OTA Mac Mini**, as selected by the owner.
 
 [English](#english) · [中文](#中文)
 
+[Project structure](docs/project-structure.md) covers module and component ownership, gates and atomic acceptance conditions.
+
 ## English
 
 Install, inspect the exact installed App version, capture, run native tests and control system location beyond the local network. iOS OTA keeps one
