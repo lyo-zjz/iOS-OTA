@@ -1,6 +1,10 @@
 # iOS OTA
 
-Documentation revision: `1.6.3`.
+Documentation revision: `1.6.4`.
+
+<img src="design/Assets.xcassets/AppIcon.appiconset/ios-ota.png" width="96" alt="iOS OTA">
+
+The universal PNG in the project icon catalog is the transparent master for project listings. It contains the Apple mark, three contactless arcs and their shadows.
 
 Mac background service: **Lyo Nodus iOS OTA** (`lyo-nodus-ios-ota`).
 The existing MacBook pairing remains **iOS OTA**. The independently paired
