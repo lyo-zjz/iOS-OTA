@@ -14,17 +14,7 @@
       "kind": "module",
       "type": "capability",
       "display_name": "Operator workflow and local control",
-      "objective": "Owns setup guidance, profile selection, local command dispatch, and bridge status observation.",
-      "source_path": "README.md"
-    },
-    {
-      "module_key": "operator-guide",
-      "module_order": 1,
-      "group": "operator-control",
-      "kind": "component",
-      "type": "component",
-      "display_name": "Setup and Xcode handoff",
-      "objective": "Guides the operator from pairing and bridge activation to installation of Xcode's signed output. Distinguishes installation readback from launch or UI validation.",
+      "objective": "Owns setup from pairing bootstrap and bridge activation through local command use. Xcode builds and signs the products; installed-app readback does not establish that the app launches or that its UI works.",
       "source_path": "README.md"
     },
     {
@@ -34,7 +24,7 @@
       "kind": "component",
       "type": "component",
       "display_name": "Bridge profile configuration",
-      "objective": "Binds daemon startup and client requests to the selected profile, configured phone, and corresponding local socket.",
+      "objective": "Validates profile settings and binds daemon startup and client requests to the configured phone and corresponding local socket.",
       "source_path": "internal/linkcore/config.go"
     },
     {
@@ -44,347 +34,277 @@
       "kind": "component",
       "type": "component",
       "display_name": "Owner-only local command interface",
-      "objective": "Carries device-operation requests from short-lived clients to the daemon without transferring ownership of the device session.",
+      "objective": "Serves device commands and status through the selected daemon's owner-only Unix socket. Clients observe activation from daemon snapshots, not from socket reachability, and never take ownership of the device session.",
       "source_path": "internal/linkcore/control.go"
     },
     {
-      "module_key": "bridge-status",
-      "module_order": 4,
-      "group": "operator-control",
-      "kind": "component",
-      "type": "component",
-      "display_name": "Profile-scoped status observation",
-      "objective": "Observes the selected daemon's status without treating reachability or configuration as proof of an active verified session.",
-      "source_path": "internal/linkcore/watch.go"
-    },
-    {
       "module_key": "paired-bridge",
-      "module_order": 2,
+      "module_order": 4,
       "group": "main",
       "kind": "module",
       "type": "capability",
       "display_name": "Authenticated iPhone bridge",
-      "objective": "Owns the verified RemotePairing control connection, TLS-PSK data connection, userspace RSD topology, and device-operation admission for one phone.",
+      "objective": "Owns one daemon's verified session with its configured iPhone. Tailscale supplies unicast reachability across networks: an active bridge can serve a roaming phone, but cold activation still requires an exposed and verified RemotePairing service.",
       "source_path": "docs/architecture.md"
     },
     {
       "module_key": "pairing-identity",
-      "module_order": 1,
+      "module_order": 5,
       "group": "paired-bridge",
       "kind": "component",
       "type": "component",
       "display_name": "Apple pairing identity and activation",
-      "objective": "Verifies the configured phone through Apple RemotePairing and keeps the two Macs' pairing identities independent.",
+      "objective": "Verifies the configured phone over Apple RemotePairing at activation and keeps the two Macs' Apple pairing identities independent.",
       "source_path": "docs/architecture.md"
     },
     {
-      "module_key": "tailnet-reachability",
-      "module_order": 2,
-      "group": "paired-bridge",
-      "kind": "component",
-      "type": "component",
-      "display_name": "Tailnet reachability and roaming",
-      "objective": "Uses Tailscale unicast to reach the phone across physical networks. Roaming an active bridge does not imply that a new bridge can activate when RemotePairing is unavailable.",
-      "source_path": "README.md"
-    },
-    {
       "module_key": "tunnel-rsd",
-      "module_order": 3,
+      "module_order": 6,
       "group": "paired-bridge",
       "kind": "component",
       "type": "component",
       "display_name": "Userspace data tunnel and verified device discovery",
-      "objective": "Provides the TLS-PSK data path and authenticated RSD device entry. Owns the tunnel's bounded outbound queue and TCP SACK configuration.",
+      "objective": "Maintains the TLS-PSK userspace data path for one phone and derives device identity and OS version from authenticated RSD. Caps the outbound queue at 16,384 packets and enables TCP selective acknowledgements.",
       "source_path": "docs/architecture.md"
     },
     {
       "module_key": "device-operation-admission",
-      "module_order": 4,
+      "module_order": 7,
       "group": "paired-bridge",
       "kind": "component",
       "type": "component",
       "display_name": "Device-operation admission",
-      "objective": "Serializes app lifecycle requests and makes screenshot contention explicit rather than silently competing for a busy device.",
+      "objective": "Serializes app lifecycle requests on the verified phone and returns an explicit busy response when a screenshot cannot be admitted.",
       "source_path": "docs/architecture.md"
     },
     {
       "module_key": "app-lifecycle",
-      "module_order": 3,
-      "group": "main",
-      "kind": "module",
-      "type": "capability",
-      "display_name": "Signed app lifecycle and installed identity",
-      "objective": "Validates signed app input, mediates install and removal through the paired daemon, and reads back the exact identity reported by the phone.",
-      "source_path": "docs/architecture.md"
-    },
-    {
-      "module_key": "signed-app-input",
-      "module_order": 1,
-      "group": "app-lifecycle",
-      "kind": "component",
-      "type": "component",
-      "display_name": "Signed app input contract",
-      "objective": "Validates the supplied app and derives the bundle identifier, version, and build used for installation verification.",
-      "source_path": "internal/linkcore/app.go"
-    },
-    {
-      "module_key": "verified-app-mutations",
-      "module_order": 2,
-      "group": "app-lifecycle",
-      "kind": "component",
-      "type": "component",
-      "display_name": "Paired install and removal",
-      "objective": "Targets app changes at the daemon's verified device. Installation success requires matching phone-side identity, not merely a successful transfer.",
-      "source_path": "docs/architecture.md"
-    },
-    {
-      "module_key": "app-readback",
-      "module_order": 3,
-      "group": "app-lifecycle",
-      "kind": "component",
-      "type": "component",
-      "display_name": "Exact installed-app query",
-      "objective": "Returns metadata for the requested app only and distinguishes confirmed absence from service failure.",
-      "source_path": "README.md"
-    },
-    {
-      "module_key": "remote-screenshot",
-      "module_order": 4,
-      "group": "main",
-      "kind": "module",
-      "type": "capability",
-      "display_name": "Remote screenshot capture",
-      "objective": "Fetches an original full-device PNG through the verified bridge and exports it to a new local file.",
-      "source_path": "docs/remote-capture.md"
-    },
-    {
-      "module_key": "screenshot-service",
-      "module_order": 1,
-      "group": "remote-screenshot",
-      "kind": "component",
-      "type": "component",
-      "display_name": "Bounded screenshot service call",
-      "objective": "Uses the verified device's Instruments channel with a screenshot RPC deadline. Failure is confined to the inner service.",
-      "source_path": "docs/remote-capture.md"
-    },
-    {
-      "module_key": "screenshot-framing",
-      "module_order": 2,
-      "group": "remote-screenshot",
-      "kind": "component",
-      "type": "component",
-      "display_name": "Screenshot socket framing and size limits",
-      "objective": "Carries one JSON header and an exact-length PNG body over the owner socket. Preserves bytes already read into the client's buffer and enforces payload bounds.",
-      "source_path": "docs/remote-capture.md"
-    },
-    {
-      "module_key": "screenshot-file",
-      "module_order": 3,
-      "group": "remote-screenshot",
-      "kind": "component",
-      "type": "component",
-      "display_name": "Original PNG file export",
-      "objective": "Validates the received PNG and writes its original bytes to a new owner-only file without replacing an existing file.",
-      "source_path": "cmd/lyo-nodus-ios-ota/screenshot.go"
-    },
-    {
-      "module_key": "native-xctest",
-      "module_order": 5,
-      "group": "main",
-      "kind": "module",
-      "type": "capability",
-      "display_name": "Remote native XCTest",
-      "objective": "Runs signed XCTest products against the verified phone and returns native test results and artifacts.",
-      "source_path": "docs/remote-capture.md"
-    },
-    {
-      "module_key": "xctest-platform",
-      "module_order": 1,
-      "group": "native-xctest",
-      "kind": "component",
-      "type": "component",
-      "display_name": "Verified Apple test services",
-      "objective": "Uses testmanagerd, CoreDevice appservice, and openstdio on the verified RSD device. Developer service discovery after image mounting remains on that device.",
-      "source_path": "docs/remote-capture.md"
-    },
-    {
-      "module_key": "xctest-selection",
-      "module_order": 2,
-      "group": "native-xctest",
-      "kind": "component",
-      "type": "component",
-      "display_name": "Bundle, method, and unit-test selection",
-      "objective": "Maps whole-bundle, selected-method, skipped-method, and native unit-test requests to execution on the paired phone.",
-      "source_path": "cmd/lyo-nodus-ios-ota/xctest.go"
-    },
-    {
-      "module_key": "xctestrun-plan",
-      "module_order": 3,
-      "group": "native-xctest",
-      "kind": "component",
-      "type": "component",
-      "display_name": "Xcode-generated test plan input",
-      "objective": "Reads targets, environment, and selections from an `.xctestrun` file. The referenced signed test products must already be installed.",
-      "source_path": "README.md"
-    },
-    {
-      "module_key": "xctest-input",
-      "module_order": 4,
-      "group": "native-xctest",
-      "kind": "component",
-      "type": "component",
-      "display_name": "Native XCTest interaction",
-      "objective": "Produces tap and swipe events inside the signed XCTest runner, not through a general-purpose remote input interface.",
-      "source_path": "docs/remote-capture.md"
-    },
-    {
-      "module_key": "xctest-results",
-      "module_order": 5,
-      "group": "native-xctest",
-      "kind": "component",
-      "type": "component",
-      "display_name": "Test reports and artifacts",
-      "objective": "Returns JUnit XML alongside JSON results, logs, and attachments from the same run.",
-      "source_path": "README.md"
-    },
-    {
-      "module_key": "device-sampling",
-      "module_order": 6,
-      "group": "main",
-      "kind": "module",
-      "type": "capability",
-      "display_name": "Remote developer diagnostics sampling",
-      "objective": "Collects process and device observations through the verified bridge and reports what was actually observed during the requested interval.",
-      "source_path": "docs/architecture.md"
-    },
-    {
-      "module_key": "process-observations",
-      "module_order": 1,
-      "group": "device-sampling",
-      "kind": "component",
-      "type": "component",
-      "display_name": "Target process CPU and memory",
-      "objective": "Resolves an app to a PID and samples only that PID on the same Instruments connection. Accounts for CPU warm-up, missing rows, and iOS 27 Sysmontap setup.",
-      "source_path": "docs/architecture.md"
-    },
-    {
-      "module_key": "device-event-observations",
-      "module_order": 2,
-      "group": "device-sampling",
-      "kind": "component",
-      "type": "component",
-      "display_name": "Device metrics and app state notifications",
-      "objective": "Keeps FPS and network observations device-scoped and reports the app identified by each app state notification.",
-      "source_path": "README.md"
-    },
-    {
-      "module_key": "sampling-stream",
-      "module_order": 3,
-      "group": "device-sampling",
-      "kind": "component",
-      "type": "component",
-      "display_name": "Sampling stream and coverage",
-      "objective": "Exports bounded newline-delimited JSON with observation counts, coverage, elapsed time, and dropped-message count. Exposes interruptions instead of implying full coverage.",
-      "source_path": "docs/architecture.md"
-    },
-    {
-      "module_key": "sampling-connection",
-      "module_order": 4,
-      "group": "device-sampling",
-      "kind": "component",
-      "type": "component",
-      "display_name": "Sampling connection ownership",
-      "objective": "Applies the setup timeout to negotiation only and holds the inner service for the requested interval. Client disconnect releases that service, not the outer bridge.",
-      "source_path": "docs/architecture.md"
-    },
-    {
-      "module_key": "system-location",
-      "module_order": 7,
-      "group": "main",
-      "kind": "module",
-      "type": "capability",
-      "display_name": "Paired phone system location",
-      "objective": "Controls system location on the verified phone, with daemon-owned location lifetime and an explicitly configured Tailnet entry point.",
-      "source_path": "docs/architecture.md"
-    },
-    {
-      "module_key": "location-control",
-      "module_order": 1,
-      "group": "system-location",
-      "kind": "component",
-      "type": "component",
-      "display_name": "Device-scoped location operation",
-      "objective": "Applies the requested location to the daemon's verified phone; it does not select a device from caller-supplied network reachability.",
-      "source_path": "internal/linkcore/location.go"
-    },
-    {
-      "module_key": "location-lifetime",
-      "module_order": 2,
-      "group": "system-location",
-      "kind": "component",
-      "type": "component",
-      "display_name": "Location renewal and persistence",
-      "objective": "Owns renewal and persistent location behavior independently of the lifetime of a short-lived requester.",
-      "source_path": "docs/architecture.md"
-    },
-    {
-      "module_key": "tailnet-location-endpoint",
-      "module_order": 3,
-      "group": "system-location",
-      "kind": "component",
-      "type": "component",
-      "display_name": "Location-only Tailnet HTTPS interface",
-      "objective": "Listens on the host Tailnet address only when configured and authenticates a device-scoped credential. Does not expose app management, file reads, or arbitrary developer services.",
-      "source_path": "docs/architecture.md"
-    },
-    {
-      "module_key": "release-delivery",
       "module_order": 8,
       "group": "main",
       "kind": "module",
       "type": "capability",
+      "display_name": "Signed app lifecycle and installed identity",
+      "objective": "Owns signed app intake, installation and removal on the paired phone, and exact phone-side identity readback.",
+      "source_path": "docs/architecture.md"
+    },
+    {
+      "module_key": "signed-app-input",
+      "module_order": 9,
+      "group": "app-lifecycle",
+      "kind": "component",
+      "type": "component",
+      "display_name": "Signed app input contract",
+      "objective": "Rejects unsigned inputs and derives a valid bundle identifier, version, and build from the supplied app for later verification.",
+      "source_path": "internal/linkcore/app.go"
+    },
+    {
+      "module_key": "verified-app-mutations",
+      "module_order": 10,
+      "group": "app-lifecycle",
+      "kind": "component",
+      "type": "component",
+      "display_name": "Paired install and removal",
+      "objective": "Targets installation and removal at the daemon's verified phone and the requested app. Reports installation success only when the phone reports the exact expected bundle identifier, version, and build.",
+      "source_path": "internal/linkcore/app.go"
+    },
+    {
+      "module_key": "app-readback",
+      "module_order": 11,
+      "group": "app-lifecycle",
+      "kind": "component",
+      "type": "component",
+      "display_name": "Exact installed-app query",
+      "objective": "Returns metadata only for the requested app, reports confirmed absence as null, and keeps query or service failures distinct from absence.",
+      "source_path": "README.md"
+    },
+    {
+      "module_key": "remote-screenshot",
+      "module_order": 12,
+      "group": "main",
+      "kind": "module",
+      "type": "capability",
+      "display_name": "Remote screenshot capture",
+      "objective": "Delivers an original full-device PNG from the verified phone to a new local file without changing bridge readiness when capture fails.",
+      "source_path": "docs/remote-capture.md"
+    },
+    {
+      "module_key": "screenshot-service",
+      "module_order": 13,
+      "group": "remote-screenshot",
+      "kind": "component",
+      "type": "component",
+      "display_name": "Bounded screenshot service call",
+      "objective": "Captures through the verified phone's Instruments channel with a five-second RPC deadline. A capture failure stays within that service and leaves pairing and install readiness intact.",
+      "source_path": "docs/remote-capture.md"
+    },
+    {
+      "module_key": "screenshot-file",
+      "module_order": 14,
+      "group": "remote-screenshot",
+      "kind": "component",
+      "type": "component",
+      "display_name": "Original PNG file export",
+      "objective": "Reads one JSON header and an exact-length PNG body capped at 64 MiB, preserving bytes already buffered after the header. Exports only decodable PNGs within 16 megapixels and writes the original bytes to a new owner-only file without overwriting an existing file.",
+      "source_path": "cmd/lyo-nodus-ios-ota/screenshot.go"
+    },
+    {
+      "module_key": "native-xctest",
+      "module_order": 15,
+      "group": "main",
+      "kind": "module",
+      "type": "capability",
+      "display_name": "Remote native XCTest",
+      "objective": "Runs signed XCTest products on the verified iPhone and returns native results and artifacts from that execution.",
+      "source_path": "docs/remote-capture.md"
+    },
+    {
+      "module_key": "xctest-platform",
+      "module_order": 16,
+      "group": "native-xctest",
+      "kind": "component",
+      "type": "component",
+      "display_name": "Verified Apple test services",
+      "objective": "Uses testmanagerd, CoreDevice appservice, and openstdio on the existing verified RSD device, including developer-service discovery after image mounting. Tap and swipe events originate inside the signed XCTest runner, not a general-purpose input service.",
+      "source_path": "docs/remote-capture.md"
+    },
+    {
+      "module_key": "xctest-selection",
+      "module_order": 17,
+      "group": "native-xctest",
+      "kind": "component",
+      "type": "component",
+      "display_name": "Bundle, method, and unit-test selection",
+      "objective": "Supports unfiltered whole-bundle runs, method inclusion and exclusion, and native unit tests on the phone. Plan mode takes targets, environment, and selections from an Xcode-generated .xctestrun file whose signed products must already be installed.",
+      "source_path": "cmd/lyo-nodus-ios-ota/xctest.go"
+    },
+    {
+      "module_key": "xctest-results",
+      "module_order": 18,
+      "group": "native-xctest",
+      "kind": "component",
+      "type": "component",
+      "display_name": "Test reports and artifacts",
+      "objective": "Returns JUnit XML alongside JSON results, logs, and attachments from the same native test run.",
+      "source_path": "cmd/lyo-nodus-ios-ota/xctest.go"
+    },
+    {
+      "module_key": "device-sampling",
+      "module_order": 19,
+      "group": "main",
+      "kind": "module",
+      "type": "capability",
+      "display_name": "Remote developer diagnostics sampling",
+      "objective": "Collects process and device observations from the verified phone and reports what was actually measured during the sampling interval.",
+      "source_path": "docs/architecture.md"
+    },
+    {
+      "module_key": "process-observations",
+      "module_order": 20,
+      "group": "device-sampling",
+      "kind": "component",
+      "type": "component",
+      "display_name": "Target process CPU and memory",
+      "objective": "Resolves the target app to a PID and reports only that PID's CPU and memory on the same Instruments connection. Handles iOS 27 Sysmontap setup, optional foreground launch on an unlocked phone, CPU warm-up, and missing process rows without treating them as zero CPU.",
+      "source_path": "docs/architecture.md"
+    },
+    {
+      "module_key": "device-event-observations",
+      "module_order": 21,
+      "group": "device-sampling",
+      "kind": "component",
+      "type": "component",
+      "display_name": "Device metrics and app state notifications",
+      "objective": "Reports FPS and network measures as device-scoped and attributes each app-state notification to the app that the notification identifies.",
+      "source_path": "README.md"
+    },
+    {
+      "module_key": "sampling-stream",
+      "module_order": 22,
+      "group": "device-sampling",
+      "kind": "component",
+      "type": "component",
+      "display_name": "Sampling stream and coverage",
+      "objective": "Streams bounded newline-delimited JSON and summarizes elapsed time, observation counts, measured coverage, and dropped messages. Limits the setup timeout to negotiation, reports inner-service interruptions, and closes only that service on client disconnect.",
+      "source_path": "docs/architecture.md"
+    },
+    {
+      "module_key": "system-location",
+      "module_order": 23,
+      "group": "main",
+      "kind": "module",
+      "type": "capability",
+      "display_name": "Paired phone system location",
+      "objective": "Controls system location on the daemon's verified phone, with daemon-owned lifetime and an explicitly configured location-only Tailnet entry point.",
+      "source_path": "docs/architecture.md"
+    },
+    {
+      "module_key": "location-lifetime",
+      "module_order": 24,
+      "group": "system-location",
+      "kind": "component",
+      "type": "component",
+      "display_name": "Location renewal and persistence",
+      "objective": "Applies valid coordinates to the configured, verified phone and owns renewal and persistent mode after the requesting client exits.",
+      "source_path": "internal/linkcore/location.go"
+    },
+    {
+      "module_key": "tailnet-location-endpoint",
+      "module_order": 25,
+      "group": "system-location",
+      "kind": "component",
+      "type": "component",
+      "display_name": "Location-only Tailnet HTTPS interface",
+      "objective": "Enables HTTPS only when configured, binds it to the host Tailnet address, and authenticates a device-scoped credential for location only. It does not expose app management, file reads, or arbitrary developer services.",
+      "source_path": "docs/architecture.md"
+    },
+    {
+      "module_key": "release-delivery",
+      "module_order": 26,
+      "group": "main",
+      "kind": "module",
+      "type": "capability",
       "display_name": "Build, publication, and macOS service delivery",
-      "objective": "Owns source provenance, build and test entry points, release artifact handoff, and installation as an unprivileged macOS service.",
+      "objective": "Owns source provenance, build and repository test entry points, artifact handoff, and installation as an unprivileged macOS service.",
       "source_path": "docs/architecture.md"
     },
     {
       "module_key": "linkcore-provenance",
-      "module_order": 1,
+      "module_order": 27,
       "group": "release-delivery",
       "kind": "component",
       "type": "component",
       "display_name": "Pinned Link Core dependency and notices",
-      "objective": "Defines the exact upstream go-ios revision, repository-owned downstream patch, and third-party attribution for the derived code.",
+      "objective": "Defines the pinned upstream go-ios revision and repository-owned patch, and retains go-ios attribution and MIT terms for the derived Link Core code.",
       "source_path": "THIRD_PARTY_NOTICES.md"
     },
     {
       "module_key": "build-verification",
-      "module_order": 2,
+      "module_order": 28,
       "group": "release-delivery",
       "kind": "component",
       "type": "component",
       "display_name": "Build identity and repository tests",
-      "objective": "Produces an identifiable release binary and provides repository test evidence distinct from on-device behavior.",
+      "objective": "Produces a candidate executable identifiable by its build metadata and provides inspectable repository test evidence distinct from on-device acceptance.",
       "source_path": "scripts/build.sh"
     },
     {
       "module_key": "garage-publication",
-      "module_order": 3,
+      "module_order": 29,
       "group": "release-delivery",
       "kind": "component",
       "type": "component",
       "display_name": "Chicago Garage artifact handoff",
-      "objective": "Uses Garage repos storage as the publication point for binaries and receipts delivered to the two Macs. Pairing and tunnel ownership stay on the Macs.",
+      "objective": "Defines Garage repos storage as the publication point for binaries and receipts, with the two Macs receiving binaries that match the publication. Excludes pairing material and live tunnels from the handoff.",
       "source_path": "README.md"
     },
     {
       "module_key": "macos-service-install",
-      "module_order": 4,
+      "module_order": 30,
       "group": "release-delivery",
       "kind": "component",
       "type": "component",
       "display_name": "Unprivileged macOS service installation",
-      "objective": "Installs Lyo Nodus iOS OTA as a launchd-managed user service without making release storage a runtime dependency for pairing.",
+      "objective": "Installs Lyo Nodus iOS OTA through launchd as the Mac owner's user service, with pairing and operation independent of release storage.",
       "source_path": "scripts/install.sh"
     }
   ],
@@ -399,9 +319,9 @@
           "atom_key": "signed-output-handoff",
           "atom_order": 1,
           "title": "Setup separates bridge activation from Xcode build and signing",
-          "weight": 1,
+          "weight": 2,
           "required": true,
-          "module_key": "operator-guide",
+          "module_key": "operator-control",
           "evidence": {
             "kind": "git_tag",
             "ref": "acceptance/signed-output-handoff"
@@ -411,9 +331,9 @@
           "atom_key": "readback-expectations",
           "atom_order": 2,
           "title": "Readback guidance does not promise launch or UI validation",
-          "weight": 1,
+          "weight": 2,
           "required": true,
-          "module_key": "operator-guide",
+          "module_key": "operator-control",
           "evidence": {
             "kind": "git_tag",
             "ref": "acceptance/readback-expectations"
@@ -422,8 +342,8 @@
         {
           "atom_key": "profile-routing",
           "atom_order": 3,
-          "title": "Profile selection determines the local command target",
-          "weight": 1,
+          "title": "The selected bridge profile determines which daemon Unix socket local device commands use.",
+          "weight": 2,
           "required": true,
           "module_key": "bridge-profile",
           "evidence": {
@@ -435,7 +355,7 @@
           "atom_key": "socket-owner-access",
           "atom_order": 4,
           "title": "Device commands require access to the owner's Unix socket",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "owner-socket",
           "evidence": {
@@ -446,10 +366,10 @@
         {
           "atom_key": "watch-active-provenance",
           "atom_order": 5,
-          "title": "Watch reports activation from the selected daemon",
-          "weight": 1,
+          "title": "Watch reports activation from the selected daemon's status snapshots, not from socket reachability.",
+          "weight": 2,
           "required": true,
-          "module_key": "bridge-status",
+          "module_key": "owner-socket",
           "evidence": {
             "kind": "git_tag",
             "ref": "acceptance/watch-active-provenance"
@@ -467,7 +387,7 @@
           "atom_key": "cold-remote-pairing",
           "atom_order": 1,
           "title": "Cold activation requires an exposed and verified RemotePairing service",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "pairing-identity",
           "evidence": {
@@ -479,7 +399,7 @@
           "atom_key": "independent-mac-pairings",
           "atom_order": 2,
           "title": "The two Macs have distinct Apple pairings",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "pairing-identity",
           "evidence": {
@@ -491,7 +411,7 @@
           "atom_key": "one-paired-data-path",
           "atom_order": 3,
           "title": "The daemon maintains one authenticated data path for one phone",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "tunnel-rsd",
           "evidence": {
@@ -503,7 +423,7 @@
           "atom_key": "authenticated-rsd-device",
           "atom_order": 4,
           "title": "Device identity and OS version come from authenticated RSD",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "tunnel-rsd",
           "evidence": {
@@ -515,9 +435,9 @@
           "atom_key": "active-tailnet-roam",
           "atom_order": 5,
           "title": "An active bridge serves requests after the phone roams",
-          "weight": 1,
+          "weight": 2,
           "required": true,
-          "module_key": "tailnet-reachability",
+          "module_key": "paired-bridge",
           "evidence": {
             "kind": "git_tag",
             "ref": "acceptance/active-tailnet-roam"
@@ -535,7 +455,7 @@
           "atom_key": "outbound-queue-capacity",
           "atom_order": 1,
           "title": "The userspace outbound queue is capped at 16,384 packets",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "tunnel-rsd",
           "evidence": {
@@ -547,7 +467,7 @@
           "atom_key": "userspace-tcp-sack",
           "atom_order": 2,
           "title": "TCP selective acknowledgements are enabled in the userspace tunnel",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "tunnel-rsd",
           "evidence": {
@@ -567,7 +487,7 @@
           "atom_key": "signed-app-preflight",
           "atom_order": 1,
           "title": "Install rejects an unsigned app input",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "signed-app-input",
           "evidence": {
@@ -579,7 +499,7 @@
           "atom_key": "app-identity-validation",
           "atom_order": 2,
           "title": "Install input supplies a valid bundle identifier, version, and build",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "signed-app-input",
           "evidence": {
@@ -590,8 +510,8 @@
         {
           "atom_key": "installed-identity-agreement",
           "atom_order": 3,
-          "title": "Install success requires exact identity agreement",
-          "weight": 1,
+          "title": "Install reports success only if the verified phone's installed-app readback exactly matches the input app's bundle identifier, version, and build.",
+          "weight": 2,
           "required": true,
           "module_key": "verified-app-mutations",
           "evidence": {
@@ -603,7 +523,7 @@
           "atom_key": "paired-removal-target",
           "atom_order": 4,
           "title": "App removal targets the verified phone and requested app",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "verified-app-mutations",
           "evidence": {
@@ -615,7 +535,7 @@
           "atom_key": "serialized-app-lifecycle",
           "atom_order": 5,
           "title": "App lifecycle requests do not execute concurrently on the device",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "device-operation-admission",
           "evidence": {
@@ -627,7 +547,7 @@
           "atom_key": "app-read-single-identity",
           "atom_order": 6,
           "title": "App read returns only the requested app's metadata",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "app-readback",
           "evidence": {
@@ -639,7 +559,7 @@
           "atom_key": "app-read-confirmed-absence",
           "atom_order": 7,
           "title": "Confirmed app absence is represented as null",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "app-readback",
           "evidence": {
@@ -651,7 +571,7 @@
           "atom_key": "app-read-service-error",
           "atom_order": 8,
           "title": "A failed app read is not reported as absence",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "app-readback",
           "evidence": {
@@ -671,7 +591,7 @@
           "atom_key": "original-png-bytes",
           "atom_order": 1,
           "title": "The exported PNG is the original full-device image",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "screenshot-file",
           "evidence": {
@@ -683,9 +603,9 @@
           "atom_key": "png-header-body-boundary",
           "atom_order": 2,
           "title": "Screenshot framing preserves the first binary byte after the JSON header",
-          "weight": 1,
+          "weight": 2,
           "required": true,
-          "module_key": "screenshot-framing",
+          "module_key": "screenshot-file",
           "evidence": {
             "kind": "git_tag",
             "ref": "acceptance/png-header-body-boundary"
@@ -695,9 +615,9 @@
           "atom_key": "screenshot-byte-cap",
           "atom_order": 3,
           "title": "The screenshot payload is capped at 64 MiB",
-          "weight": 1,
+          "weight": 2,
           "required": true,
-          "module_key": "screenshot-framing",
+          "module_key": "screenshot-file",
           "evidence": {
             "kind": "git_tag",
             "ref": "acceptance/screenshot-byte-cap"
@@ -706,7 +626,19 @@
         {
           "atom_key": "screenshot-validity-and-pixel-cap",
           "atom_order": 4,
-          "title": "Only decodable PNGs within 16 megapixels qualify for export",
+          "title": "Screenshot export rejects data that is not a decodable PNG.",
+          "weight": 1,
+          "required": true,
+          "module_key": "screenshot-file",
+          "evidence": {
+            "kind": "git_tag",
+            "ref": "acceptance/screenshot-validity-and-pixel-cap"
+          }
+        },
+        {
+          "atom_key": "screenshot-validity-and-pixel-cap-053129014",
+          "atom_order": 5,
+          "title": "Screenshot export rejects PNGs above 16 megapixels.",
           "weight": 1,
           "required": true,
           "module_key": "screenshot-file",
@@ -717,8 +649,20 @@
         },
         {
           "atom_key": "screenshot-exclusive-file",
-          "atom_order": 5,
-          "title": "Screenshot export creates a new owner-only file",
+          "atom_order": 6,
+          "title": "Screenshot export creates a new file without overwriting an existing file.",
+          "weight": 1,
+          "required": true,
+          "module_key": "screenshot-file",
+          "evidence": {
+            "kind": "git_tag",
+            "ref": "acceptance/screenshot-exclusive-file"
+          }
+        },
+        {
+          "atom_key": "screenshot-exclusive-file-f54f2576e",
+          "atom_order": 7,
+          "title": "Screenshot export creates the file with owner-only permissions.",
           "weight": 1,
           "required": true,
           "module_key": "screenshot-file",
@@ -729,9 +673,9 @@
         },
         {
           "atom_key": "screenshot-rpc-deadline",
-          "atom_order": 6,
+          "atom_order": 8,
           "title": "The Instruments screenshot RPC has a five-second deadline",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "screenshot-service",
           "evidence": {
@@ -741,9 +685,9 @@
         },
         {
           "atom_key": "screenshot-inner-service-isolation",
-          "atom_order": 7,
+          "atom_order": 9,
           "title": "Screenshot failure leaves pairing and install readiness intact",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "screenshot-service",
           "evidence": {
@@ -753,9 +697,9 @@
         },
         {
           "atom_key": "screenshot-busy-rejection",
-          "atom_order": 8,
-          "title": "A screenshot request receives an explicit busy response when refused",
-          "weight": 1,
+          "atom_order": 10,
+          "title": "A screenshot request that cannot be admitted receives an explicit busy response.",
+          "weight": 2,
           "required": true,
           "module_key": "device-operation-admission",
           "evidence": {
@@ -774,8 +718,8 @@
         {
           "atom_key": "xctest-verified-service-routing",
           "atom_order": 1,
-          "title": "XCTest uses the existing verified device entry",
-          "weight": 1,
+          "title": "XCTest targets the phone using the existing verified RSD device entry.",
+          "weight": 2,
           "required": true,
           "module_key": "xctest-platform",
           "evidence": {
@@ -787,7 +731,7 @@
           "atom_key": "developer-service-discovery-after-mount",
           "atom_order": 2,
           "title": "Developer services are discovered on the paired device after image mounting",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "xctest-platform",
           "evidence": {
@@ -799,7 +743,7 @@
           "atom_key": "whole-signed-test-bundle",
           "atom_order": 3,
           "title": "Whole-bundle mode runs the signed bundle without a method filter",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "xctest-selection",
           "evidence": {
@@ -811,7 +755,7 @@
           "atom_key": "selected-test-methods",
           "atom_order": 4,
           "title": "Selected-method mode runs the requested methods",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "xctest-selection",
           "evidence": {
@@ -823,7 +767,7 @@
           "atom_key": "skipped-test-methods",
           "atom_order": 5,
           "title": "Skipped methods are not executed",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "xctest-selection",
           "evidence": {
@@ -835,7 +779,7 @@
           "atom_key": "native-unit-mode",
           "atom_order": 6,
           "title": "Unit mode runs native unit tests on the paired phone",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "xctest-selection",
           "evidence": {
@@ -846,10 +790,10 @@
         {
           "atom_key": "xctestrun-plan-resolution",
           "atom_order": 7,
-          "title": "Plan mode takes targets, environment, and selections from the plan",
-          "weight": 1,
+          "title": "Plan mode takes targets, environment, and test selections from the Xcode-generated .xctestrun file.",
+          "weight": 2,
           "required": true,
-          "module_key": "xctestrun-plan",
+          "module_key": "xctest-selection",
           "evidence": {
             "kind": "git_tag",
             "ref": "acceptance/xctestrun-plan-resolution"
@@ -859,9 +803,9 @@
           "atom_key": "xctestrun-preinstalled-products",
           "atom_order": 8,
           "title": "Plan execution requires previously installed test products",
-          "weight": 1,
+          "weight": 2,
           "required": true,
-          "module_key": "xctestrun-plan",
+          "module_key": "xctest-selection",
           "evidence": {
             "kind": "git_tag",
             "ref": "acceptance/xctestrun-preinstalled-products"
@@ -878,10 +822,22 @@
         {
           "atom_key": "signed-runner-touch-events",
           "atom_order": 1,
-          "title": "Tap and swipe are real events from the signed XCTest runner",
+          "title": "An XCTest tap generates a real tap event on the paired phone from within the signed runner.",
           "weight": 1,
           "required": true,
-          "module_key": "xctest-input",
+          "module_key": "xctest-platform",
+          "evidence": {
+            "kind": "git_tag",
+            "ref": "acceptance/signed-runner-touch-events"
+          }
+        },
+        {
+          "atom_key": "signed-runner-touch-events-c8c646a7b",
+          "atom_order": 2,
+          "title": "An XCTest swipe generates a real swipe event on the paired phone from within the signed runner.",
+          "weight": 1,
+          "required": true,
+          "module_key": "xctest-platform",
           "evidence": {
             "kind": "git_tag",
             "ref": "acceptance/signed-runner-touch-events"
@@ -889,9 +845,9 @@
         },
         {
           "atom_key": "xctest-report-artifact-set",
-          "atom_order": 2,
-          "title": "JUnit and existing artifacts describe the same test run",
-          "weight": 1,
+          "atom_order": 3,
+          "title": "JUnit XML and any returned JSON results, logs, and attachments describe the same native XCTest run.",
+          "weight": 2,
           "required": true,
           "module_key": "xctest-results",
           "evidence": {
@@ -910,8 +866,8 @@
         {
           "atom_key": "same-connection-process-attribution",
           "atom_order": 1,
-          "title": "Process sampling exports measurements for the resolved PID only",
-          "weight": 1,
+          "title": "Process CPU and memory measurements are exported only for the target app's resolved PID.",
+          "weight": 2,
           "required": true,
           "module_key": "process-observations",
           "evidence": {
@@ -923,7 +879,7 @@
           "atom_key": "sampling-optional-foreground-launch",
           "atom_order": 2,
           "title": "Optional launch brings the target to the foreground on an unlocked phone",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "process-observations",
           "evidence": {
@@ -935,7 +891,7 @@
           "atom_key": "process-cpu-warmup-count",
           "atom_order": 3,
           "title": "CPU warm-up is excluded from CPU observation counts",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "process-observations",
           "evidence": {
@@ -947,7 +903,7 @@
           "atom_key": "missing-process-not-zero",
           "atom_order": 4,
           "title": "Missing process rows are explicit rather than zero CPU",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "process-observations",
           "evidence": {
@@ -958,7 +914,19 @@
         {
           "atom_key": "ios-27-sysmontap-selection",
           "atom_order": 5,
-          "title": "iOS 27 Sysmontap receives a nonempty system attribute selection without exporting the system row",
+          "title": "iOS 27 Sysmontap receives a nonempty system attribute selection during setup.",
+          "weight": 1,
+          "required": true,
+          "module_key": "process-observations",
+          "evidence": {
+            "kind": "git_tag",
+            "ref": "acceptance/ios-27-sysmontap-selection"
+          }
+        },
+        {
+          "atom_key": "ios-27-sysmontap-selection-cd7df5bbd",
+          "atom_order": 6,
+          "title": "Process sampling does not export the system row returned by iOS 27 Sysmontap.",
           "weight": 1,
           "required": true,
           "module_key": "process-observations",
@@ -969,8 +937,20 @@
         },
         {
           "atom_key": "fps-and-network-device-scope",
-          "atom_order": 6,
-          "title": "FPS and network observations retain device scope",
+          "atom_order": 7,
+          "title": "FPS observations retain device scope.",
+          "weight": 1,
+          "required": true,
+          "module_key": "device-event-observations",
+          "evidence": {
+            "kind": "git_tag",
+            "ref": "acceptance/fps-and-network-device-scope"
+          }
+        },
+        {
+          "atom_key": "fps-and-network-device-scope-fea3bd5ad",
+          "atom_order": 8,
+          "title": "Network observations retain device scope.",
           "weight": 1,
           "required": true,
           "module_key": "device-event-observations",
@@ -981,9 +961,9 @@
         },
         {
           "atom_key": "notification-app-attribution",
-          "atom_order": 7,
-          "title": "An app state notification identifies its reported app",
-          "weight": 1,
+          "atom_order": 9,
+          "title": "Each reported app-state notification is attributed to the app identified by the source notification.",
+          "weight": 2,
           "required": true,
           "module_key": "device-event-observations",
           "evidence": {
@@ -1003,7 +983,7 @@
           "atom_key": "bounded-sampling-json-lines",
           "atom_order": 1,
           "title": "Sampling output is a bounded newline-delimited JSON stream",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "sampling-stream",
           "evidence": {
@@ -1015,7 +995,7 @@
           "atom_key": "sampling-summary-reconciliation",
           "atom_order": 2,
           "title": "The final summary reports measured coverage rather than requested duration",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "sampling-stream",
           "evidence": {
@@ -1027,7 +1007,7 @@
           "atom_key": "sampling-interruption-visible",
           "atom_order": 3,
           "title": "An interrupted inner connection is explicit in the result",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "sampling-stream",
           "evidence": {
@@ -1039,9 +1019,9 @@
           "atom_key": "sampling-interval-outlives-setup-timeout",
           "atom_order": 4,
           "title": "The setup timeout does not truncate a valid sampling interval",
-          "weight": 1,
+          "weight": 2,
           "required": true,
-          "module_key": "sampling-connection",
+          "module_key": "sampling-stream",
           "evidence": {
             "kind": "git_tag",
             "ref": "acceptance/sampling-interval-outlives-setup-timeout"
@@ -1051,9 +1031,9 @@
           "atom_key": "sampling-client-disconnect-isolation",
           "atom_order": 5,
           "title": "Disconnecting the client closes only the sampling service",
-          "weight": 1,
+          "weight": 2,
           "required": true,
-          "module_key": "sampling-connection",
+          "module_key": "sampling-stream",
           "evidence": {
             "kind": "git_tag",
             "ref": "acceptance/sampling-client-disconnect-isolation"
@@ -1070,10 +1050,10 @@
         {
           "atom_key": "paired-system-location-effect",
           "atom_order": 1,
-          "title": "A valid location request changes the configured phone's system location",
-          "weight": 1,
+          "title": "A valid location request sets the configured phone's system location to the requested coordinates.",
+          "weight": 2,
           "required": true,
-          "module_key": "location-control",
+          "module_key": "location-lifetime",
           "evidence": {
             "kind": "git_tag",
             "ref": "acceptance/paired-system-location-effect"
@@ -1083,7 +1063,7 @@
           "atom_key": "location-renewal-effect",
           "atom_order": 2,
           "title": "Renewal maintains the requested system location",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "location-lifetime",
           "evidence": {
@@ -1095,7 +1075,7 @@
           "atom_key": "persistent-location-outlives-client",
           "atom_order": 3,
           "title": "Persistent location survives the end of the requesting client",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "location-lifetime",
           "evidence": {
@@ -1106,7 +1086,19 @@
         {
           "atom_key": "location-listener-opt-in",
           "atom_order": 4,
-          "title": "The HTTPS listener is opt-in and bound to the host Tailnet address",
+          "title": "The location HTTPS listener is disabled unless explicitly configured.",
+          "weight": 1,
+          "required": true,
+          "module_key": "tailnet-location-endpoint",
+          "evidence": {
+            "kind": "git_tag",
+            "ref": "acceptance/location-listener-opt-in"
+          }
+        },
+        {
+          "atom_key": "location-listener-opt-in-59ea2ed62",
+          "atom_order": 5,
+          "title": "When enabled, the location HTTPS listener binds only to the host's Tailnet address.",
           "weight": 1,
           "required": true,
           "module_key": "tailnet-location-endpoint",
@@ -1117,9 +1109,9 @@
         },
         {
           "atom_key": "location-device-credential",
-          "atom_order": 5,
+          "atom_order": 6,
           "title": "HTTPS location authorization is scoped to the device",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "tailnet-location-endpoint",
           "evidence": {
@@ -1129,9 +1121,9 @@
         },
         {
           "atom_key": "location-https-command-boundary",
-          "atom_order": 6,
+          "atom_order": 7,
           "title": "A location credential does not grant other daemon capabilities",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "tailnet-location-endpoint",
           "evidence": {
@@ -1151,7 +1143,7 @@
           "atom_key": "exact-go-ios-source-and-patch",
           "atom_order": 1,
           "title": "Link Core uses the pinned go-ios commit and repository patch",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "linkcore-provenance",
           "evidence": {
@@ -1163,7 +1155,7 @@
           "atom_key": "go-ios-license-attribution",
           "atom_order": 2,
           "title": "The derived Link Core code retains go-ios attribution and MIT terms",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "linkcore-provenance",
           "evidence": {
@@ -1175,7 +1167,7 @@
           "atom_key": "release-binary-build-identity",
           "atom_order": 3,
           "title": "The candidate executable is identified by its build metadata",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "build-verification",
           "evidence": {
@@ -1187,7 +1179,7 @@
           "atom_key": "repository-test-entrypoint",
           "atom_order": 4,
           "title": "Repository tests provide inspectable build verification",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "build-verification",
           "evidence": {
@@ -1207,7 +1199,7 @@
           "atom_key": "garage-binary-receipt-match",
           "atom_order": 1,
           "title": "The binaries delivered to the two Macs match their Garage publication",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "garage-publication",
           "evidence": {
@@ -1219,7 +1211,7 @@
           "atom_key": "artifact-handoff-excludes-pairing",
           "atom_order": 2,
           "title": "Pairing material is outside the artifact handoff",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "garage-publication",
           "evidence": {
@@ -1231,7 +1223,7 @@
           "atom_key": "unprivileged-launchd-service",
           "atom_order": 3,
           "title": "Launchd runs Lyo Nodus iOS OTA as the Mac owner",
-          "weight": 1,
+          "weight": 2,
           "required": true,
           "module_key": "macos-service-install",
           "evidence": {
