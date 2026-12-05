@@ -2,9 +2,9 @@
 
 <img src="design/Assets.xcassets/AppIcon.appiconset/ios-ota.png" width="88" height="88" alt="iOS OTA">
 
-iOS OTA gives a Mac a persistent connection to a paired iPhone over Tailscale. Use it to install a signed build, run native tests, capture the screen, or find out why an app is slow. The Mac and phone can be on different networks.
+iOS OTA keeps a persistent remote-control channel open between a Mac and a paired iPhone over a private network. Through that channel an agent can directly control the real phone: read its screen, choose where to tap or swipe, and see the result before deciding what to do next. The same connection carries signed app installs, native tests and live diagnostics.
 
-An agent can also use that connection to operate the phone one action at a time. In one demo it installed Instagram from the App Store over cellular. In another it opened Calculator from Control Center and used the screen returned after each gesture to work out the volume of a cone. [Watch both physical-device demos](https://lyo-zjz.github.io/projects/ios-ota/).
+In one physical-device demo an agent installed Instagram from the App Store over cellular. In another it opened Calculator from Control Center and used the screen returned after each gesture to work out the volume of a cone. [Watch both physical-device demos](https://lyo-zjz.github.io/projects/ios-ota/).
 
 [Setup](#setup) · [Command examples](#command-examples) · [中文](#中文)
 
@@ -103,8 +103,8 @@ For development, run `./scripts/test.sh` on an Apple-silicon Mac. It checks the 
 
 ## 中文
 
-iOS OTA 在 Mac 和已配对的 iPhone 之间维持一条远程通道。开发者可以安装签名应用并从手机回读版本与构建号，运行原生 XCTest、取回完整截图，也可以在应用运行时采集指定进程的 CPU 和内存。帧率与网络数据反映整台设备的情况。
+iOS OTA 在私有网络上持续维持 Mac 与已配对 iPhone 之间的远程控制通道。Agent 可以通过这条通道直接操控真机：读取当前屏幕，决定点哪里、怎样滑动，再根据回传画面继续操作。安装签名应用、运行原生 XCTest 和采集实时诊断也复用同一条通道。
 
-同一条通道也能让 agent 看着真实屏幕决定下一步。两个演示分别展示了通过 App Store 用蜂窝网络安装 Instagram，以及从控制中心打开计算器求圆锥体积。逐步交互使用单独签名的测试 runner 和 Mac 端控制器。首次建立隧道需要 iPhone 连上 Wi-Fi，连接建立后可以切换到蜂窝网络。[查看真机演示](https://lyo-zjz.github.io/projects/ios-ota/)。
+两个演示分别展示了通过 App Store 用蜂窝网络安装 Instagram，以及从控制中心打开计算器求圆锥体积。逐步交互使用单独签名的测试 runner 和 Mac 端控制器。首次建立隧道需要 iPhone 连上 Wi-Fi，连接建立后可以切换到蜂窝网络。[查看真机演示](https://lyo-zjz.github.io/projects/ios-ota/)。
 
-<!-- Documentation revision: 1.7.0 -->
+<!-- Documentation revision: 1.7.1 -->
