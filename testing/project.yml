@@ -1,0 +1,22 @@
+name: IOSOTAControls
+targets:
+  IOSOTAControls:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [IOSOTAControls.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.lyo.ios-ota-controls
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
+        CURRENT_PROJECT_VERSION: 1
+        MARKETING_VERSION: 1.0.0
+        SWIFT_VERSION: "5.0"
+schemes:
+  IOSOTAControls:
+    build:
+      targets:
+        IOSOTAControls: [test]
+    test:
+      targets: [IOSOTAControls]
