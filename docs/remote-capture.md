@@ -1,6 +1,6 @@
 # Remote Capture
 
-Document revision: 1.7.0
+Document revision: 1.7.1
 Revised: 2026-12-06
 Status: current iOS OTA capture contract
 
@@ -78,6 +78,22 @@ testmanagerd and LocalAuthentication events for the failed session before
 attributing the timeout to a setting.
 
 ## Targeting app controls
+
+The standalone **iOS OTA Controls** runner (`ios-ota-controls`) can target
+different test apps without rebuilding them. On the signing Mac, generate
+its Xcode project in a private build directory with XcodeGen and build it:
+
+```sh
+controls_build=$(mktemp -d)
+cp testing/IOSOTAControls.swift testing/project.yml "$controls_build/"
+(cd "$controls_build" && xcodegen generate && xcodebuild build-for-testing \
+  -project IOSOTAControls.xcodeproj -scheme IOSOTAControls \
+  -destination 'generic/platform=iOS' -derivedDataPath build DEVELOPMENT_TEAM="$TEAM_ID")
+"$OTA" install --profile "$profile" "$controls_build/build/Build/Products/Debug-iphoneos/IOSOTAControls-Runner.app"
+```
+
+`run-controls.py` uses that runner by default. Pass `--runner-id` and
+`--test-bundle` when using an application's own test bundle.
 
 For a named control, act on its unique accessibility identifier at the time of
 the gesture. Use the original PNG for visual evidence and gestures on canvas
