@@ -1,6 +1,6 @@
 # Remote Capture
 
-Document revision: 1.7.1
+Document revision: 1.7.2
 Revised: 2026-12-06
 Status: current iOS OTA capture contract
 
@@ -127,6 +127,28 @@ one match and optionally its exact label. An ambiguous or missing target fails
 the test before that action sends input. An ordinary test run without a
 control request skips this method. Each submitted list starts a native test
 session; group related actions to share the startup cost.
+
+### December 6 device verification
+
+On one unlocked iPhone 17 Pro Max, five interleaved PNG captures per tool
+had median wall times of 1.84 s through the existing OTA session and 4.83 s
+through the separately installed AXe 2.2.0 CLI using CoreDevice discovery.
+The foreground content changed during this read-only timing sample.
+
+In an isolated iOS 27 simulator, two buttons had identical labels and distinct
+identifiers. With stationary rows both methods hit the intended button in
+three of three trials. When the rows exchanged positions between observation
+and input, the saved point hit the other button three times, while a native
+identifier query hit the intended button three times. This tests stale
+coordinates, not the accuracy of a freshly located point on a stationary view.
+
+The physical OTA run used a temporary signed app, the standalone controls
+runner and the existing Tailnet RSD transport. Its single test completed all
+six actions: inspect, reorder, tap the target, check the resulting label, type
+`OTA` and check the typed result. The returned JSON tree contained both
+button IDs and the input ID. The simulator also rejected a duplicate
+identifier. The test app was removed and Nodus was reopened. The installed
+controls runner reported version 1.0, build 1.
 
 ## Sampling
 
