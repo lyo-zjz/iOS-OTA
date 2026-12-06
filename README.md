@@ -15,6 +15,7 @@ In one physical-device demo an agent installed Instagram from the App Store over
 | Install and verify | Xcode builds and signs a device `.app`. The bridge checks the signature, installs it, then reads back the bundle ID, version and build. All three must match. |
 | Run native tests | Run selected XCTest methods, a whole bundle, or an Xcode-generated `.xctestrun` plan against installed test products. The Mac receives JSON and JUnit results, the runner log and test attachments. |
 | See and interact | Capture a full-resolution PNG, or run a signed UI test that taps, swipes and scrolls. The interactive demos add a separate signed runner and a Mac-side controller so the agent can inspect the current screen before choosing its next gesture. |
+| Target app controls | [Inspect controls, tap or type by accessibility ID, and check the resulting state](docs/remote-capture.md#targeting-app-controls) through the signed XCTest runner. |
 | Diagnose live behavior | Sample CPU and physical memory for a running app by PID. FPS and network observations are device-wide. The JSON stream ends with a summary of coverage and dropped samples. |
 | Test location-aware apps | Set a simulated system location through the host and restore the phone’s normal location from the same service. |
 

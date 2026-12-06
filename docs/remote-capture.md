@@ -1,7 +1,7 @@
 # Remote Capture
 
-Document revision: 1.6.3
-Revised: 2026-11-27
+Document revision: 1.7.0
+Revised: 2026-12-06
 Status: current iOS OTA capture contract
 
 The earlier preview preparation restriction is superseded by the activation
@@ -76,6 +76,41 @@ method begins. The UI Automation setting, device unlock and the authorization
 of an individual XCTest session are separate observations. Consult device
 testmanagerd and LocalAuthentication events for the failed session before
 attributing the timeout to a setting.
+
+## Targeting app controls
+
+For a named control, act on its unique accessibility identifier at the time of
+the gesture. Use the original PNG for visual evidence and gestures on canvas
+content. A previous picture can have different control positions after a list
+reorders, the keyboard appears, or the device rotates.
+
+Include [IOSOTAControls.swift](../testing/IOSOTAControls.swift) in a signed UI
+test target and install that runner through the regular bridge. The revision
+also works with the existing 1.6.3 daemon. The Mac can submit an ordered list
+of actions in one native test using the installed product and test bundle:
+
+```sh
+python3 scripts/run-controls.py --profile "$profile" --app-id com.example.App \
+  --runner-id com.example.AppUITests.xctrunner --test-bundle AppUITests.xctest \
+  --actions actions.json --output ./control-results
+```
+
+```json
+[
+  {"action":"inspect"},
+  {"action":"tap","id":"attachments.first"},
+  {"action":"expect","id":"preview.title","label":"First image"}
+]
+```
+
+The runner activates the requested app. `inspect` attaches a tree with
+identifiers, labels and frames in screen points to the test result. `tap`
+and `type` require one hittable, enabled match. For text input use
+`{"action":"type","id":"search.field","text":"sample"}`. `expect` waits for
+one match and optionally its exact label. An ambiguous or missing target fails
+the test before that action sends input. An ordinary test run without a
+control request skips this method. Each submitted list starts a native test
+session; group related actions to share the startup cost.
 
 ## Sampling
 
