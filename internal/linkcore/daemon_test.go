@@ -14,6 +14,7 @@ import (
 )
 
 type fakeSession struct {
+	swipe        func(context.Context, SwipeRequest) (SwipeReceipt, error)
 	sample       func(context.Context, SampleRequest, func(SampleObservation) error) (SampleSummary, error)
 	runTests     func(context.Context, TestRunRequest, io.Writer, string) ([]testmanagerd.TestSuite, error)
 	screenshot   func(context.Context) ([]byte, error)
@@ -34,6 +35,10 @@ func (s *fakeSession) RunTests(ctx context.Context, request TestRunRequest, log 
 		return s.runTests(ctx, request, log, attachments)
 	}
 	return nil, nil
+}
+
+func (s *fakeSession) Swipe(ctx context.Context, request SwipeRequest) (SwipeReceipt, error) {
+	return s.swipe(ctx, request)
 }
 
 func (s *fakeSession) Sample(ctx context.Context, r SampleRequest, emit func(SampleObservation) error) (SampleSummary, error) {

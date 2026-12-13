@@ -14,6 +14,7 @@ import (
 )
 
 type Request struct {
+	Swipe            *SwipeRequest   `json:"swipe,omitempty"`
 	Sample           *SampleRequest  `json:"sample,omitempty"`
 	TestRun          *TestRunRequest `json:"test_run,omitempty"`
 	Command          string          `json:"command"`
@@ -22,6 +23,7 @@ type Request struct {
 }
 
 type Response struct {
+	Swipe       *SwipeReceipt      `json:"swipe,omitempty"`
 	Observation *SampleObservation `json:"observation,omitempty"`
 	Summary     *SampleSummary     `json:"summary,omitempty"`
 	*AppReadback
@@ -221,6 +223,15 @@ func writeOneResponse(writer io.Writer, response Response) error {
 }
 
 func validateCommand(request Request) error {
+	if request.Command == "swipe" {
+		if request.AppPath != "" || request.BundleIdentifier != "" || request.TestRun != nil || request.Sample != nil {
+			return coded("control_request_invalid", "swipe accepts only a swipe request", nil)
+		}
+		return validateSwipe(request.Swipe)
+	}
+	if request.Swipe != nil {
+		return coded("control_request_invalid", "swipe options require swipe", nil)
+	}
 	if request.Command == "sample" {
 		if request.AppPath != "" || request.BundleIdentifier != "" || request.TestRun != nil {
 			return coded("control_request_invalid", "sample accepts only a sampling request", nil)

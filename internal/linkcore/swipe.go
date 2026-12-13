@@ -1,0 +1,260 @@
+package linkcore
+
+import (
+	"context"
+	"encoding/binary"
+	"math"
+	"sync"
+	"time"
+
+	"github.com/danielpaulus/go-ios/ios"
+	"github.com/danielpaulus/go-ios/ios/xpc"
+	"golang.org/x/sys/unix"
+)
+
+const touchService = "com.apple.coredevice.hid.universalhidservice"
+
+type SwipeRequest struct {
+	Check            bool      `json:"check,omitempty"`
+	From             []float64 `json:"from,omitempty"`
+	To               []float64 `json:"to,omitempty"`
+	DurationMS       int       `json:"duration_ms,omitempty"`
+	Metric           string    `json:"metric,omitempty"`
+	BundleIdentifier string    `json:"bundle_identifier,omitempty"`
+}
+
+type SwipeReceipt struct {
+	StartedAt  *time.Time          `json:"started_at,omitempty"`
+	ReleasedAt *time.Time          `json:"released_at,omitempty"`
+	Reports    int                 `json:"reports"`
+	Samples    []SampleObservation `json:"samples,omitempty"`
+	Summary    *SampleSummary      `json:"summary,omitempty"`
+}
+
+func validateSwipe(r *SwipeRequest) error {
+	if r == nil {
+		return coded("swipe_request_invalid", "missing swipe request", nil)
+	}
+	if r.Check {
+		if r.From != nil || r.To != nil || r.DurationMS != 0 || r.Metric != "" || r.BundleIdentifier != "" {
+			return coded("swipe_request_invalid", "a touchscreen check cannot send input or collect metrics", nil)
+		}
+		return nil
+	}
+	valid := func(p []float64) bool {
+		return len(p) == 2 && p[0] >= 0 && p[0] <= 1 && p[1] >= 0 && p[1] <= 1
+	}
+	if !valid(r.From) || !valid(r.To) || touchPoint(r.From) == touchPoint(r.To) || r.DurationMS < 50 || r.DurationMS > 10000 {
+		return coded("swipe_request_invalid", "use distinct normalized points and a duration of 50 to 10000 milliseconds", nil)
+	}
+	if r.Metric == "process" {
+		if !validBundleIdentifier(r.BundleIdentifier) {
+			return coded("swipe_request_invalid", "process sampling requires an app identifier", nil)
+		}
+	} else if (r.Metric != "" && r.Metric != "fps") || r.BundleIdentifier != "" {
+		return coded("swipe_request_invalid", "use fps or process with an app identifier", nil)
+	}
+	return nil
+}
+
+type touchChannel interface {
+	Send(map[string]any, ...uint32) error
+	ReceiveOnServerClientStream() (map[string]any, error)
+}
+
+func touchRequest(operation string, arguments map[string]any) map[string]any {
+	return map[string]any{
+		"messageType":       "Request",
+		"featureIdentifier": "com.apple.coredevice.feature.remote.universalhidservice",
+		"payload":           map[string]any{operation: arguments},
+	}
+}
+
+func discoverTouchscreen(c touchChannel) (uint64, error) {
+	if err := c.Send(touchRequest("connectedServices", map[string]any{}), xpc.HeartbeatRequestFlag); err != nil {
+		return 0, coded("swipe_discovery_failed", "could not request touchscreen discovery", err)
+	}
+	reply, err := c.ReceiveOnServerClientStream()
+	if err != nil {
+		return 0, coded("swipe_discovery_failed", "could not read touchscreen discovery", err)
+	}
+	services, _ := reply["connectedServices"].([]any)
+	var handle uint64
+	for _, item := range services {
+		service, _ := item.(map[string]any)
+		page, _ := sampleInteger(service["PrimaryUsagePage"])
+		usage, _ := sampleInteger(service["PrimaryUsage"])
+		if page != 13 || usage != 4 {
+			continue
+		}
+		id, ok := sampleInteger(service["_ServiceID"])
+		if !ok || id == 0 || handle != 0 {
+			return 0, coded("swipe_touchscreen_invalid", "the device did not identify a unique touchscreen", nil)
+		}
+		handle = id
+	}
+	if handle == 0 {
+		return 0, coded("swipe_touchscreen_unavailable", "no touchscreen was advertised by the paired device", nil)
+	}
+	return handle, nil
+}
+
+func touchPoint(point []float64) [2]uint16 {
+	return [2]uint16{uint16(math.Round(point[0] * 65535)), uint16(math.Round(point[1] * 65535))}
+}
+
+// The CoreDevice digitizer uses absolute 16-bit positions and 24 MHz Mach ticks.
+// Layout from OpenDevice, see THIRD_PARTY_NOTICES.md.
+func touchReport(point [2]uint16, pressed bool, ticks uint64) []byte {
+	data := make([]byte, 58)
+	data[0], data[1], data[2], data[3] = 9, 1, 5, 2
+	if pressed {
+		data[3] = 0xc2
+	}
+	binary.LittleEndian.PutUint16(data[4:], point[0])
+	binary.LittleEndian.PutUint16(data[6:], point[1])
+	data[40] = 2
+	binary.LittleEndian.PutUint64(data[45:], ticks)
+	return data
+}
+
+// A delayed write must never turn into a burst of obsolete positions.
+func drag(ctx context.Context, c touchChannel, handle uint64, r SwipeRequest, receipt *SwipeReceipt) (err error) {
+	var uptime unix.Timespec
+	if err := unix.ClockGettime(unix.CLOCK_UPTIME_RAW, &uptime); err != nil {
+		return coded("swipe_clock_failed", "could not read monotonic uptime", err)
+	}
+	base := uint64(uptime.Sec)*24_000_000 + uint64(uptime.Nsec)*24/1000
+	start := time.Now()
+	duration := time.Duration(r.DurationMS) * time.Millisecond
+	point := touchPoint(r.From)
+	send := func(pressed bool) error {
+		data := touchReport(point, pressed, base+uint64(time.Since(start))*24/1000)
+		if e := c.Send(touchRequest("send", map[string]any{"_0": data, "_1": handle})); e != nil {
+			return coded("swipe_send_failed", "the touch stream failed, check the display before sending any more input", e)
+		}
+		receipt.Reports++
+		return nil
+	}
+	if ctx.Err() != nil {
+		return coded("swipe_cancelled", "swipe cancelled before contact", ctx.Err())
+	}
+	began := start.UTC()
+	receipt.StartedAt = &began
+	defer func() {
+		if e := send(false); e != nil {
+			err = e
+			return
+		}
+		released := time.Now().UTC()
+		receipt.ReleasedAt = &released
+		if e := c.Send(touchRequest("resetGestureState", map[string]any{"_0": handle})); e != nil && err == nil {
+			err = coded("swipe_reset_failed", "sent the release but could not reset the touchscreen gesture", e)
+		}
+	}()
+	if err := send(true); err != nil {
+		return err
+	}
+	const interval = time.Second / 120
+	for {
+		elapsed := time.Since(start)
+		next := min((elapsed/interval+1)*interval, duration)
+		select {
+		case <-ctx.Done():
+			return coded("swipe_cancelled", "swipe interrupted", ctx.Err())
+		case <-time.After(next - elapsed):
+		}
+		ratio := min(1, float64(time.Since(start))/float64(duration))
+		for i := range point {
+			point[i] = uint16(math.Round((r.From[i] + (r.To[i]-r.From[i])*ratio) * 65535))
+		}
+		if err := send(true); err != nil || ratio >= 1 {
+			return err
+		}
+	}
+}
+
+func (s *Session) Swipe(ctx context.Context, r SwipeRequest) (receipt SwipeReceipt, err error) {
+	if err := validateSwipe(&r); err != nil {
+		return receipt, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	setup, stopSetup := context.WithTimeout(ctx, 6*time.Second)
+	defer stopSetup()
+	device, err := s.captureDevice(setup)
+	if err != nil {
+		return receipt, err
+	}
+	if device.Rsd.GetPort(touchService) == 0 {
+		return receipt, coded("swipe_service_unavailable", "Universal HID is not advertised by this device", nil)
+	}
+	conn, err := ios.ConnectToXpcServiceTunnelIfaceContext(setup, device, touchService)
+	if err != nil {
+		return receipt, coded("swipe_service_unavailable", "could not open Universal HID on the paired tunnel", err)
+	}
+	closeChannel := sync.OnceFunc(func() { _ = conn.Close() })
+	defer closeChannel()
+	stopDiscovery := context.AfterFunc(setup, closeChannel)
+	handle, err := discoverTouchscreen(conn)
+	if !stopDiscovery() || setup.Err() != nil {
+		return receipt, coded("swipe_discovery_failed", "touchscreen discovery interrupted", setup.Err())
+	}
+	if err != nil || r.Check {
+		return receipt, err
+	}
+	// Give a cancelled drag one chance to send a lift, then unblock a stalled write.
+	stopClose := context.AfterFunc(ctx, func() { time.AfterFunc(250*time.Millisecond, closeChannel) })
+	defer stopClose()
+	move := func() error { return drag(ctx, conn, handle, r, &receipt) }
+	if r.Metric == "" {
+		err = move()
+	} else {
+		err = measureDrag(ctx, s.Sample, r, &receipt, move)
+	}
+	return receipt, err
+}
+
+// Start moving only after the first real observation. Publish observations
+// after the sampler exits, including a partial receipt if either service fails.
+func measureDrag(ctx context.Context, sample func(context.Context, SampleRequest, func(SampleObservation) error) (SampleSummary, error), r SwipeRequest, receipt *SwipeReceipt, move func() error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	request := SampleRequest{Metric: r.Metric, BundleIdentifier: r.BundleIdentifier, DurationSeconds: (r.DurationMS+999)/1000 + 4}
+	ready := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		var observations []SampleObservation
+		summary, err := sample(ctx, request, func(o SampleObservation) error {
+			observations = append(observations, o)
+			if len(observations) == 1 {
+				close(ready)
+			}
+			return nil
+		})
+		receipt.Samples = observations
+		receipt.Summary = &summary
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			return err
+		}
+		return coded("swipe_sample_unavailable", "sampling ended before the gesture", nil)
+	case <-time.After(5 * time.Second):
+		cancel()
+		<-done
+		return coded("swipe_sample_unavailable", "no timely observation, no contact sent", nil)
+	case <-ctx.Done():
+		<-done
+		return coded("swipe_cancelled", "swipe cancelled before sampling", ctx.Err())
+	case <-ready:
+	}
+	if err := move(); err != nil {
+		cancel()
+		<-done
+		return err
+	}
+	return <-done
+}

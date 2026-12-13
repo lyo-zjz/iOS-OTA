@@ -46,6 +46,7 @@ type Daemon struct {
 }
 
 type sessionHandle interface {
+	Swipe(context.Context, SwipeRequest) (SwipeReceipt, error)
 	OpenLocation(context.Context) (locationDriver, error)
 	Sample(context.Context, SampleRequest, func(SampleObservation) error) (SampleSummary, error)
 	Screenshot(context.Context) ([]byte, error)
@@ -281,8 +282,8 @@ func (d *Daemon) handleConnection(ctx context.Context, connection net.Conn) {
 	}
 	encoder := &safeEncoder{encoder: jsonEncoder(connection)}
 	switch request.Command {
-	case "sample":
-		sampleCtx, cancel := context.WithCancel(ctx)
+	case "sample", "swipe":
+		operationCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		go func() { _, _ = io.Copy(io.Discard, connection); cancel() }()
 		send := func(response Response) error {
@@ -300,7 +301,21 @@ func (d *Daemon) handleConnection(ctx context.Context, connection net.Conn) {
 			return
 		}
 		generation := d.Snapshot().Generation
-		summary, err := session.Sample(sampleCtx, *request.Sample, func(obs SampleObservation) error {
+		if request.Command == "swipe" {
+			receipt, err := session.Swipe(operationCtx, *request.Swipe)
+			result := Response{OK: true, Final: true, Event: "swipe_sent"}
+			if request.Swipe.Check {
+				result.Event = "swipe_ready"
+			}
+			if err != nil {
+				result = errorResponse(err)
+			}
+			result.Swipe = &receipt
+			result.Generation = generation
+			_ = send(result)
+			return
+		}
+		summary, err := session.Sample(operationCtx, *request.Sample, func(obs SampleObservation) error {
 			return send(Response{OK: true, Event: "sample", Observation: &obs, Generation: generation})
 		})
 		result := Response{OK: true, Final: true, Event: "sampling_finished"}

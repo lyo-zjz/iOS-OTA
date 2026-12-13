@@ -222,7 +222,7 @@ func launchAgent(arguments []string) error {
 
 func run(arguments []string) error {
 	if len(arguments) == 0 {
-		return errors.New("command required: configure, configure-location, refresh-location, doctor, serve, status, watch, install, app-read, uninstall, stop, screenshot, sample, run-tests, launch-agent, version")
+		return errors.New("command required: configure, configure-location, refresh-location, doctor, serve, status, watch, install, app-read, uninstall, stop, screenshot, swipe, sample, run-tests, launch-agent, version")
 	}
 	switch arguments[0] {
 	case "refresh-location":
@@ -265,6 +265,8 @@ func run(arguments []string) error {
 		}
 		emit(map[string]any{"ok": true, "event": "location_configured"})
 		return nil
+	case "swipe":
+		return swipe(arguments[1:])
 	case "sample":
 		return sample(arguments[1:])
 	case "run-tests":
