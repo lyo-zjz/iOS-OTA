@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/binary"
 	"math"
-	"sync"
 	"time"
 
 	"github.com/danielpaulus/go-ios/ios"
@@ -174,38 +173,47 @@ func drag(ctx context.Context, c touchChannel, handle uint64, r SwipeRequest, re
 	}
 }
 
+// Link Core closes the service socket when its dial context ends. Disarm
+// only the discovery deadline on success, keeping the socket alive for the
+// whole gesture. Cancellation still has a small bounded window for lift.
+func touchServiceContext(parent context.Context, timeout time.Duration) (context.Context, func() bool, context.CancelFunc) {
+	service, closeService := context.WithCancel(context.WithoutCancel(parent))
+	setup := time.AfterFunc(timeout, closeService)
+	stop := context.AfterFunc(parent, func() { time.AfterFunc(250*time.Millisecond, closeService) })
+	return service, setup.Stop, func() {
+		stop()
+		setup.Stop()
+		closeService()
+	}
+}
+
 func (s *Session) Swipe(ctx context.Context, r SwipeRequest) (receipt SwipeReceipt, err error) {
 	if err := validateSwipe(&r); err != nil {
 		return receipt, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	setup, stopSetup := context.WithTimeout(ctx, 6*time.Second)
-	defer stopSetup()
-	device, err := s.captureDevice(setup)
+	service, stopDiscovery, closeService := touchServiceContext(ctx, 6*time.Second)
+	defer closeService()
+	device, err := s.captureDevice(service)
 	if err != nil {
 		return receipt, err
 	}
 	if device.Rsd.GetPort(touchService) == 0 {
 		return receipt, coded("swipe_service_unavailable", "Universal HID is not advertised by this device", nil)
 	}
-	conn, err := ios.ConnectToXpcServiceTunnelIfaceContext(setup, device, touchService)
+	conn, err := ios.ConnectToXpcServiceTunnelIfaceContext(service, device, touchService)
 	if err != nil {
 		return receipt, coded("swipe_service_unavailable", "could not open Universal HID on the paired tunnel", err)
 	}
-	closeChannel := sync.OnceFunc(func() { _ = conn.Close() })
-	defer closeChannel()
-	stopDiscovery := context.AfterFunc(setup, closeChannel)
+	defer conn.Close()
 	handle, err := discoverTouchscreen(conn)
-	if !stopDiscovery() || setup.Err() != nil {
-		return receipt, coded("swipe_discovery_failed", "touchscreen discovery interrupted", setup.Err())
+	if !stopDiscovery() || ctx.Err() != nil {
+		return receipt, coded("swipe_discovery_failed", "touchscreen discovery interrupted", service.Err())
 	}
 	if err != nil || r.Check {
 		return receipt, err
 	}
-	// Give a cancelled drag one chance to send a lift, then unblock a stalled write.
-	stopClose := context.AfterFunc(ctx, func() { time.AfterFunc(250*time.Millisecond, closeChannel) })
-	defer stopClose()
 	move := func() error { return drag(ctx, conn, handle, r, &receipt) }
 	if r.Metric == "" {
 		err = move()

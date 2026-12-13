@@ -8,6 +8,7 @@ import (
 	"math"
 	"net"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/danielpaulus/go-ios/ios/xpc"
@@ -246,4 +247,40 @@ func TestSwipeControlPreservesTunnelAndRejectsBusy(t *testing.T) {
 	if !got.OK || got.Event != "swipe_sent" || got.Generation != 6 || got.Swipe.Reports != 7 || calls != 2 || s.closed.Load() != 0 || d.currentSession() != s {
 		t.Fatal(got)
 	}
+}
+
+func TestTouchServiceLifetime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		transport, ready, closeTransport := touchServiceContext(ctx, 6*time.Second)
+		defer closeTransport()
+		time.Sleep(2 * time.Second)
+		if !ready() {
+			t.Fatal("failed to leave setup")
+		}
+		time.Sleep(2*time.Second + 10*time.Second)
+		if transport.Err() != nil {
+			t.Fatal("discovery timeout closed a live gesture")
+		}
+		cancel()
+		synctest.Wait()
+		if transport.Err() != nil {
+			t.Fatal("no opportunity to lift after cancellation")
+		}
+		time.Sleep(251 * time.Millisecond)
+		synctest.Wait()
+		if transport.Err() == nil {
+			t.Fatal("gesture transport outlived cancellation grace period")
+		}
+	})
+	synctest.Test(t, func(t *testing.T) {
+		transport, ready, closeTransport := touchServiceContext(t.Context(), 6*time.Second)
+		defer closeTransport()
+		time.Sleep(7 * time.Second)
+		synctest.Wait()
+		if ready() || transport.Err() == nil {
+			t.Fatal("service discovery exceeded its deadline")
+		}
+	})
 }
