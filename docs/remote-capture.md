@@ -1,6 +1,6 @@
 # Remote Capture
 
-Document revision: 1.8.1
+Document revision: 1.8.2
 Revised: 2026-12-13
 Status: current iOS OTA capture contract
 
@@ -229,6 +229,29 @@ acquisition remains unsupported. Neither a passing build nor local Xcode test
 execution proves cross-network capture.
 
 ## Physical evidence
+
+### Direct swipe on 2026-12-13
+
+Mac mini ran iOS OTA 1.7.1 (274f33c) with its existing LaunchAgent, paired
+profile and iPhone. The physical iPhone on iOS 27.2.1 reported Nodus
+3.78.0 (597) before and after activation. The prior 1.7.0 run revealed that
+a six-second discovery context also closed the input socket during a measured
+5.65-second drag. That incomplete gesture was excluded. The service now
+disarms the timeout upon discovery. The lifetime tests cover both a discovery
+timeout and a successful discovery followed by warmup, motion and cancellation.
+
+A new read-only check sent zero touch reports. On a verified Nodus transcript
+the 10-second measured drag sent 1,202 contact reports including lift in
+10.001 seconds. Its 14 Core Animation observations included an
+initial baseline and a trailing observation period. A second shorter upward
+gesture and fresh screenshots confirmed movement in both directions. Check,
+gesture receipts, screenshots and final status reported generation 1 of the
+same 1.7.1 daemon with no session loss. No test runner, app deployment or
+separate local device bridge was required for these gestures. Instruments
+performance recordings were separate measurements. No private screenshots
+or trace payloads are stored here. This acceptance covers Mac mini only.
+
+### Earlier capture workflows
 
 - Before modification, the live Deploy Link returned a full 1320 × 2868 PNG.
 - Local Xcode baseline: tap and swipe passed, with five full-frame screenshots.
