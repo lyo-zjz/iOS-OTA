@@ -1,8 +1,21 @@
 # iOS OTA Architecture
 
-Document revision: `1.6.3-acceptance.1`
+Document revision: `1.7.0`
 
-Revised: `2026-11-26`
+Revised: `2026-12-13`
+
+## Direct swipe
+
+iOS OTA 1.7.0 adds one owner-socket command, `swipe`. The current Session
+refreshes RSD on its authenticated userspace tunnel and selects the touchscreen
+from Universal HID's connected services. No pairing material or generic report
+interface is exposed. The operation holds the same exclusive lease as a screenshot,
+including any requested sampling. It opens only bounded inner services and
+returns the session generation. A lost, missing or ambiguous touchscreen fails
+closed. Touch reports follow elapsed time with a 120 Hz target. Skip obsolete
+intermediate positions when delayed. End the gesture on cancellation whenever
+the transport is still usable. Never reconnect to replay input. Control is
+local to the paired Mac's owner socket and is absent from the location API.
 
 ## Decision
 

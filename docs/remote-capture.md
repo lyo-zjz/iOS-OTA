@@ -1,7 +1,7 @@
 # Remote Capture
 
-Document revision: 1.7.2
-Revised: 2026-12-06
+Document revision: 1.8.0
+Revised: 2026-12-13
 Status: current iOS OTA capture contract
 
 The earlier preview preparation restriction is superseded by the activation
@@ -12,15 +12,44 @@ at each checkpoint; it is not an instruction to restore an older daemon.
 ## Scope and transport
 
 iOS OTA uses the pinned Link Core dependency on its existing authenticated
-Tailnet userspace tunnel. Screenshot, testmanagerd, CoreDevice appservice and
+Tailnet userspace tunnel. Screenshot, Universal HID, testmanagerd, CoreDevice appservice and
 openstdio receive the same verified DeviceEntry as installation. Device OS
 version comes from the authenticated RSD handshake. Remote test execution does
 not consult Xcode destinations or local usbmuxd. WebDriverAgent is not used.
 
-Xcode builds and signs the app and its native XCTest runner. iOS OTA installs
-the required products, then executes the selected methods, bundle or test plan. Tap and swipe
-are real XCTest events in that signed runner. This is a capture workflow, not a
-persistent general-purpose phone control server.
+Direct scrolling uses the paired developer service on iOS 27. The separate
+native test workflow requires a signed test bundle. Accessibility selectors
+and test methods remain exclusive to that workflow.
+
+## Swipe
+
+Use the display of the unlocked, paired iPhone in portrait. Confirm the intended
+app, page, orientation and clear path from a fresh screenshot. For a screenshot
+of width W and height H, convert pixel (x, y) to (x / (W - 1), y / (H - 1)).
+The origin is the upper left. Moving a finger down reveals earlier messages.
+
+~~~sh
+"$OTA" swipe --profile "$profile" --check
+"$OTA" swipe --profile "$profile" --from 0.50,0.32 --to 0.50,0.70 --duration 600ms
+"$OTA" swipe --profile "$profile" --from 0.50,0.78 --to 0.50,0.23 --duration 3s --metric fps
+"$OTA" screenshot --profile "$profile" --output "$PWD/after.png"
+~~~
+
+The check resolves the touchscreen without sending input. A swipe requires two
+distinct normalized points in [0, 1] and a whole-millisecond duration between
+50 ms and 10 seconds, default 400 ms. The foreground UI receives one drag.
+Do not reuse a stale location after a page change. The receipt records dispatch
+and timing. Confirm the actual scroll separately. A partially dispatched gesture
+must never be retried automatically.
+
+Optional metrics sample within the same exclusive operation. Use `fps`
+for device-wide Core Animation observations, or `process` with `--app-id`
+for a running process. An app ID selects only a counter and does not activate
+an app or route input to it. Capture uses the existing one-second samples.
+Use sustained motion to distinguish a full second of dragging from an idle
+or mixed interval. An unavailable metric must not be interpreted as a zero.
+The command does not install software on the iPhone, invoke XCTest, record the
+screen or depend on a local USB or Xcode connection.
 
 ## Screenshot
 

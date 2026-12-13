@@ -14,7 +14,7 @@ In one physical-device demo an agent installed Instagram from the App Store over
 | --- | --- |
 | Install and verify | Xcode builds and signs a device `.app`. The bridge checks the signature, installs it, then reads back the bundle ID, version and build. All three must match. |
 | Run native tests | Run selected XCTest methods, a whole bundle, or an Xcode-generated `.xctestrun` plan against installed test products. The Mac receives JSON and JUnit results, the runner log and test attachments. |
-| See and interact | Capture a full-resolution PNG, or run a signed UI test that taps, swipes and scrolls. The interactive demos add a separate signed runner and a Mac-side controller so the agent can inspect the current screen before choosing its next gesture. |
+| See and interact | Capture a full-resolution PNG and [swipe directly](docs/remote-capture.md#swipe) on iOS 27 using the active tunnel. The direct command requires no test runner. The interactive demos add a separate signed runner and a Mac-side controller so the agent can inspect the current screen before choosing its next gesture. |
 | Target app controls | [Inspect controls, tap or type by accessibility ID, and check the resulting state](docs/remote-capture.md#targeting-app-controls) through the signed XCTest runner. |
 | Diagnose live behavior | Sample CPU and physical memory for a running app by PID. FPS and network observations are device-wide. The JSON stream ends with a summary of coverage and dropped samples. |
 | Test location-aware apps | Set a simulated system location through the host and restore the phone’s normal location from the same service. |
@@ -93,6 +93,9 @@ Run these against an active bridge. Substitute your own signed build, bundle ID 
 "$OTA" app-read --profile "$profile" com.example.YourApp
 
 "$OTA" screenshot --profile "$profile" --output "$PWD/screen.png"
+"$OTA" swipe --profile "$profile" --check
+# After confirming the current page, drag downward in portrait.
+"$OTA" swipe --profile "$profile" --from 0.50,0.32 --to 0.50,0.70 --duration 600ms
 "$OTA" run-tests --profile "$profile" --xctestrun ./YourApp.xctestrun \
   --output "$PWD/test-results"
 
@@ -106,6 +109,8 @@ For development, run `./scripts/test.sh` on an Apple-silicon Mac. It checks the 
 
 iOS OTA 在私有网络上持续维持 Mac 与已配对 iPhone 之间的远程控制通道。Agent 可以通过这条通道直接操控真机：读取当前屏幕，决定点哪里、怎样滑动，再根据回传画面继续操作。安装签名应用、运行原生 XCTest 和采集实时诊断也复用同一条通道。
 
+iOS 27 可以使用 [Swipe](docs/remote-capture.md#swipe) 在当前配对隧道上直接滑动，无需在手机上安装程序，也不调用 XCTest。坐标从屏幕左上角开始，宽、高各按 0 到 1 换算。执行前确认当前页面，执行后再用截图核实结果。
+
 两个演示分别展示了通过 App Store 用蜂窝网络安装 Instagram，以及从控制中心打开计算器求圆锥体积。逐步交互使用单独签名的测试 runner 和 Mac 端控制器。首次建立隧道需要 iPhone 连上 Wi-Fi，连接建立后可以切换到蜂窝网络。[查看真机演示](https://lyo-zjz.github.io/projects/ios-ota/)。
 
-<!-- Documentation revision: 1.7.1 -->
+<!-- Documentation revision: 1.8.0 -->

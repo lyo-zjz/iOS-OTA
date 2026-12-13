@@ -5,7 +5,13 @@ Link Core contains software derived from
 iOS OTA to an exact upstream commit and modified by the
 repository-owned downstream patch.
 
+The Universal HID request format and touchscreen report encoding are adapted
+from [OpenDevice](https://github.com/oops-workplace/opendevice/blob/d49b95b839c133e2e7e588147b2caab63fec69e4/opendevice/input/hid.py).
+OpenDevice is MIT licensed under the same terms below.
+
 ## MIT License
+
+Copyright (c) 2026 cyrilchan
 
 Copyright (c) 2019 danielpaulus
 
