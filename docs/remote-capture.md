@@ -1,6 +1,6 @@
 # Remote Capture
 
-Document revision: 1.8.0
+Document revision: 1.8.1
 Revised: 2026-12-13
 Status: current iOS OTA capture contract
 
@@ -40,7 +40,11 @@ distinct normalized points in [0, 1] and a whole-millisecond duration between
 50 ms and 10 seconds, default 400 ms. The foreground UI receives one drag.
 Do not reuse a stale location after a page change. The receipt records dispatch
 and timing. Confirm the actual scroll separately. A partially dispatched gesture
-must never be retried automatically.
+must never be retried automatically. An absent `released_at` means the lift
+was not confirmed by the sender. Inspect the screen before another gesture.
+The discovery timeout covers only setup. A long-drag check includes a full
+10-second gesture with sampling, a release receipt and a fresh screenshot
+on the same session generation.
 
 Optional metrics sample within the same exclusive operation. Use `fps`
 for device-wide Core Animation observations, or `process` with `--app-id`

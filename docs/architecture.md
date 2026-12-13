@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `1.7.0`
+Document revision: `1.7.1`
 
 Revised: `2026-12-13`
 
@@ -16,6 +16,13 @@ closed. Touch reports follow elapsed time with a 120 Hz target. Skip obsolete
 intermediate positions when delayed. End the gesture on cancellation whenever
 the transport is still usable. Never reconnect to replay input. Control is
 local to the paired Mac's owner socket and is absent from the location API.
+
+In 1.7.1 the six-second discovery deadline ends when the touchscreen is
+resolved. The underlying service socket lives for the entire operation,
+including metric warmup, the full ten-second maximum drag and contact release.
+The client or daemon can interrupt the gesture. After cancellation the
+transport remains available for at most 250 ms for a final lift. The outer
+pairing session remains independent of this lifetime.
 
 ## Decision
 

@@ -4,7 +4,7 @@
     "project_key": "IOSOTA",
     "slug": "ios-ota",
     "display_name": "iOS OTA",
-    "objective": "Enable operators to install and verify Xcode-signed iOS apps, capture screenshots, run native XCTest, sample diagnostics, and control system location through one authenticated macOS bridge to a paired iPhone."
+    "objective": "Enable operators to install and verify Xcode-signed iOS apps, capture screenshots, swipe directly, run native XCTest, sample diagnostics, and control system location through one authenticated macOS bridge to a paired iPhone."
   },
   "modules": [
     {
@@ -148,8 +148,18 @@
       "source_path": "cmd/lyo-nodus-ios-ota/screenshot.go"
     },
     {
-      "module_key": "native-xctest",
+      "module_key": "swipe",
       "module_order": 15,
+      "group": "main",
+      "kind": "module",
+      "type": "capability",
+      "display_name": "Swipe",
+      "objective": "The owner can drag the paired iPhone's touchscreen directly over the active tunnel. Touchscreen discovery, bounded motion, release, optional sampling and a transport receipt belong to the same serialized operation. Operators verify the result on the screen.",
+      "source_path": "internal/linkcore/swipe.go"
+    },
+    {
+      "module_key": "native-xctest",
+      "module_order": 16,
       "group": "main",
       "kind": "module",
       "type": "capability",
@@ -159,7 +169,7 @@
     },
     {
       "module_key": "xctest-platform",
-      "module_order": 16,
+      "module_order": 17,
       "group": "native-xctest",
       "kind": "component",
       "type": "component",
@@ -169,7 +179,7 @@
     },
     {
       "module_key": "xctest-selection",
-      "module_order": 17,
+      "module_order": 18,
       "group": "native-xctest",
       "kind": "component",
       "type": "component",
@@ -179,7 +189,7 @@
     },
     {
       "module_key": "xctest-results",
-      "module_order": 18,
+      "module_order": 19,
       "group": "native-xctest",
       "kind": "component",
       "type": "component",
@@ -189,7 +199,7 @@
     },
     {
       "module_key": "device-sampling",
-      "module_order": 19,
+      "module_order": 20,
       "group": "main",
       "kind": "module",
       "type": "capability",
@@ -199,7 +209,7 @@
     },
     {
       "module_key": "process-observations",
-      "module_order": 20,
+      "module_order": 21,
       "group": "device-sampling",
       "kind": "component",
       "type": "component",
@@ -209,7 +219,7 @@
     },
     {
       "module_key": "device-event-observations",
-      "module_order": 21,
+      "module_order": 22,
       "group": "device-sampling",
       "kind": "component",
       "type": "component",
@@ -219,7 +229,7 @@
     },
     {
       "module_key": "sampling-stream",
-      "module_order": 22,
+      "module_order": 23,
       "group": "device-sampling",
       "kind": "component",
       "type": "component",
@@ -229,7 +239,7 @@
     },
     {
       "module_key": "system-location",
-      "module_order": 23,
+      "module_order": 24,
       "group": "main",
       "kind": "module",
       "type": "capability",
@@ -239,7 +249,7 @@
     },
     {
       "module_key": "location-lifetime",
-      "module_order": 24,
+      "module_order": 25,
       "group": "system-location",
       "kind": "component",
       "type": "component",
@@ -249,7 +259,7 @@
     },
     {
       "module_key": "tailnet-location-endpoint",
-      "module_order": 25,
+      "module_order": 26,
       "group": "system-location",
       "kind": "component",
       "type": "component",
@@ -259,7 +269,7 @@
     },
     {
       "module_key": "release-delivery",
-      "module_order": 26,
+      "module_order": 27,
       "group": "main",
       "kind": "module",
       "type": "capability",
@@ -269,7 +279,7 @@
     },
     {
       "module_key": "linkcore-provenance",
-      "module_order": 27,
+      "module_order": 28,
       "group": "release-delivery",
       "kind": "component",
       "type": "component",
@@ -279,7 +289,7 @@
     },
     {
       "module_key": "build-verification",
-      "module_order": 28,
+      "module_order": 29,
       "group": "release-delivery",
       "kind": "component",
       "type": "component",
@@ -289,7 +299,7 @@
     },
     {
       "module_key": "garage-publication",
-      "module_order": 29,
+      "module_order": 30,
       "group": "release-delivery",
       "kind": "component",
       "type": "component",
@@ -299,7 +309,7 @@
     },
     {
       "module_key": "macos-service-install",
-      "module_order": 30,
+      "module_order": 31,
       "group": "release-delivery",
       "kind": "component",
       "type": "component",

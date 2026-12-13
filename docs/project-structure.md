@@ -1,9 +1,9 @@
 ---
 name: Project Structure
-revision: 2.1.0
+revision: 2.1.1
 revised_at: 2026-12-13
 status: authoritative
-source_revision: 4314ace86e7fe95795c3d739f8b859fcd94a2afe
+source_revision: 6531eb261424a3a8971baf4ae4cd01e534aa4639
 analysis_model: gpt-6.2-sol
 reasoning_effort: xhigh
 ---
@@ -153,177 +153,177 @@ Installs Lyo Nodus iOS OTA through launchd as the Mac owner's user service, with
 
 ### Operator setup and owner-only access
 
-Solution · 5 atoms · [`operator-workflow-and-access`](../project.catalog.json#L313)
+Solution · 5 atoms · [`operator-workflow-and-access`](../project.catalog.json#L323)
 
 The setup guide leads to the intended profile, and device commands and status observations use that profile's owner-only interface.
 
 | Owner | Atom | Acceptance condition |
 | --- | --- | --- |
-| Operator workflow and local control | [Setup separates bridge activation from Xcode build and signing](../project.catalog.json#L319) | Follow the guide from pairing and bridge activation to installation of a signed `.app`; no step requires the phone to appear as a remote Xcode Run Destination. [README.md](../README.md) |
-| Operator workflow and local control | [Readback guidance does not promise launch or UI validation](../project.catalog.json#L331) | Confirm the guide describes `app-read` as installed identity evidence only and directs the operator to a separate workflow for native tests. [README.md](../README.md) |
-| Bridge profile configuration | [The selected bridge profile determines which daemon Unix socket local device commands use.](../project.catalog.json#L343) | Select two distinct profiles and verify that each client resolves its corresponding socket; a request for one profile must not be routed to the other daemon. [profile.example.json](../config/profile.example.json) |
-| Owner-only local command interface | [Device commands require access to the owner's Unix socket](../project.catalog.json#L355) | Send a command through the selected profile as the owner, then verify that another local account cannot connect to that socket. [architecture.md](architecture.md) |
-| Owner-only local command interface | [Watch reports activation from the selected daemon's status snapshots, not from socket reachability.](../project.catalog.json#L367) | Observe the selected profile before and after its session becomes verified. Any `active` observation must come from that profile's daemon, not merely from the phone being reachable. [watch.go](../internal/linkcore/watch.go) |
+| Operator workflow and local control | [Setup separates bridge activation from Xcode build and signing](../project.catalog.json#L329) | Follow the guide from pairing and bridge activation to installation of a signed `.app`; no step requires the phone to appear as a remote Xcode Run Destination. [README.md](../README.md) |
+| Operator workflow and local control | [Readback guidance does not promise launch or UI validation](../project.catalog.json#L341) | Confirm the guide describes `app-read` as installed identity evidence only and directs the operator to a separate workflow for native tests. [README.md](../README.md) |
+| Bridge profile configuration | [The selected bridge profile determines which daemon Unix socket local device commands use.](../project.catalog.json#L353) | Select two distinct profiles and verify that each client resolves its corresponding socket; a request for one profile must not be routed to the other daemon. [profile.example.json](../config/profile.example.json) |
+| Owner-only local command interface | [Device commands require access to the owner's Unix socket](../project.catalog.json#L365) | Send a command through the selected profile as the owner, then verify that another local account cannot connect to that socket. [architecture.md](architecture.md) |
+| Owner-only local command interface | [Watch reports activation from the selected daemon's status snapshots, not from socket reachability.](../project.catalog.json#L377) | Observe the selected profile before and after its session becomes verified. Any `active` observation must come from that profile's daemon, not merely from the phone being reachable. [watch.go](../internal/linkcore/watch.go) |
 
 ### Verified device session and cross-network operation
 
-Execution · 5 atoms · [`verified-paired-session`](../project.catalog.json#L381)
+Execution · 5 atoms · [`verified-paired-session`](../project.catalog.json#L391)
 
 Cold activation requires Apple verification, the paired data path identifies the configured device, and that active bridge remains usable when the phone changes physical networks.
 
 | Owner | Atom | Acceptance condition |
 | --- | --- | --- |
-| Apple pairing identity and activation | [Cold activation requires an exposed and verified RemotePairing service](../project.catalog.json#L387) | Start without a warm session. Tailnet reachability alone must not yield `active`; verify activation after the configured phone exposes RemotePairing and passes authentication. [README.md](../README.md) |
-| Apple pairing identity and activation | [The two Macs have distinct Apple pairings](../project.catalog.json#L399) | Confirm the MacBook pairing is shown as iOS OTA and the independently paired Mac mini entry as iOS OTA Mac Mini, with neither Mac using the other's pairing identity. [README.md](../README.md) |
-| Userspace data tunnel and verified device discovery | [The daemon maintains one authenticated data path for one phone](../project.catalog.json#L411) | Observe one verified control connection, one TLS-PSK data connection, and one userspace RSD topology for the active profile. [architecture.md](architecture.md) |
-| Userspace data tunnel and verified device discovery | [Device identity and OS version come from authenticated RSD](../project.catalog.json#L423) | Compare the `DeviceEntry` used for installation and developer services and confirm that its device OS version came from the authenticated RSD handshake. [remote-capture.md](remote-capture.md) |
-| Authenticated iPhone bridge | [An active bridge serves requests after the phone roams](../project.catalog.json#L435) | Activate the bridge while RemotePairing is exposed, move the phone from Wi-Fi to cellular with both peers still online in the same Tailnet, and complete an app read through the existing bridge. [README.md](../README.md) |
+| Apple pairing identity and activation | [Cold activation requires an exposed and verified RemotePairing service](../project.catalog.json#L397) | Start without a warm session. Tailnet reachability alone must not yield `active`; verify activation after the configured phone exposes RemotePairing and passes authentication. [README.md](../README.md) |
+| Apple pairing identity and activation | [The two Macs have distinct Apple pairings](../project.catalog.json#L409) | Confirm the MacBook pairing is shown as iOS OTA and the independently paired Mac mini entry as iOS OTA Mac Mini, with neither Mac using the other's pairing identity. [README.md](../README.md) |
+| Userspace data tunnel and verified device discovery | [The daemon maintains one authenticated data path for one phone](../project.catalog.json#L421) | Observe one verified control connection, one TLS-PSK data connection, and one userspace RSD topology for the active profile. [architecture.md](architecture.md) |
+| Userspace data tunnel and verified device discovery | [Device identity and OS version come from authenticated RSD](../project.catalog.json#L433) | Compare the `DeviceEntry` used for installation and developer services and confirm that its device OS version came from the authenticated RSD handshake. [remote-capture.md](remote-capture.md) |
+| Authenticated iPhone bridge | [An active bridge serves requests after the phone roams](../project.catalog.json#L445) | Activate the bridge while RemotePairing is exposed, move the phone from Wi-Fi to cellular with both peers still online in the same Tailnet, and complete an app read through the existing bridge. [README.md](../README.md) |
 
 ### Userspace bulk-transfer bounds
 
-Review · 2 atoms · [`tunnel-transfer-bounds`](../project.catalog.json#L449)
+Review · 2 atoms · [`tunnel-transfer-bounds`](../project.catalog.json#L459)
 
 The transport has the documented bounded queue and TCP loss-recovery configuration without making a throughput guarantee for other networks.
 
 | Owner | Atom | Acceptance condition |
 | --- | --- | --- |
-| Userspace data tunnel and verified device discovery | [The userspace outbound queue is capped at 16,384 packets](../project.catalog.json#L455) | Inspect the effective queue capacity and exercise saturation; queued packets must not grow beyond 16,384. [architecture.md](architecture.md) |
-| Userspace data tunnel and verified device discovery | [TCP selective acknowledgements are enabled in the userspace tunnel](../project.catalog.json#L467) | Inspect effective TCP settings or a connection negotiation on the userspace path and confirm that SACK is enabled there. [architecture.md](architecture.md) |
+| Userspace data tunnel and verified device discovery | [The userspace outbound queue is capped at 16,384 packets](../project.catalog.json#L465) | Inspect the effective queue capacity and exercise saturation; queued packets must not grow beyond 16,384. [architecture.md](architecture.md) |
+| Userspace data tunnel and verified device discovery | [TCP selective acknowledgements are enabled in the userspace tunnel](../project.catalog.json#L477) | Inspect effective TCP settings or a connection negotiation on the userspace path and confirm that SACK is enabled there. [architecture.md](architecture.md) |
 
 ### Signed app changes and exact installed identity
 
-Execution · 8 atoms · [`exact-app-lifecycle`](../project.catalog.json#L481)
+Execution · 8 atoms · [`exact-app-lifecycle`](../project.catalog.json#L491)
 
 Only valid signed inputs are accepted for installation, lifecycle operations use the paired device, and readback distinguishes identity, absence, and failure.
 
 | Owner | Atom | Acceptance condition |
 | --- | --- | --- |
-| Signed app input contract | [Install rejects an unsigned app input](../project.catalog.json#L487) | Submit an unsigned `.app` and verify that it fails validation rather than being reported as installed. [README.md](../README.md) |
-| Signed app input contract | [Install input supplies a valid bundle identifier, version, and build](../project.catalog.json#L499) | Exercise app metadata fixtures with valid, missing, and malformed identity values; verify that only valid identity triples are accepted for comparison. [app_test.go](../internal/linkcore/app_test.go) |
-| Paired install and removal | [Install reports success only if the verified phone's installed-app readback exactly matches the input app's bundle identifier, version, and build.](../project.catalog.json#L511) | Compare the signed input with phone-side readback. Matching bundle identifier, version, and build permits success; a mismatch in any one field must not. [README.md](../README.md) |
-| Paired install and removal | [App removal targets the verified phone and requested app](../project.catalog.json#L523) | Request removal through the owner socket and verify that the daemon addresses that app on its configured phone, not another Tailnet device. [architecture.md](architecture.md) |
-| Device-operation admission | [App lifecycle requests do not execute concurrently on the device](../project.catalog.json#L535) | Submit overlapping app lifecycle requests for one profile and observe that their device-side work is serialized. [architecture.md](architecture.md) |
-| Exact installed-app query | [App read returns only the requested app's metadata](../project.catalog.json#L547) | Query an installed bundle identifier on a phone with multiple apps and verify that the response contains that app's metadata, not an app inventory. [README.md](../README.md) |
-| Exact installed-app query | [Confirmed app absence is represented as null](../project.catalog.json#L559) | Query an identifier the phone confirms is absent and verify that the response contains `app: null`. [README.md](../README.md) |
-| Exact installed-app query | [A failed app read is not reported as absence](../project.catalog.json#L571) | Interrupt or fail the app metadata service during a query and observe an error rather than a successful `app: null` response. [README.md](../README.md) |
+| Signed app input contract | [Install rejects an unsigned app input](../project.catalog.json#L497) | Submit an unsigned `.app` and verify that it fails validation rather than being reported as installed. [README.md](../README.md) |
+| Signed app input contract | [Install input supplies a valid bundle identifier, version, and build](../project.catalog.json#L509) | Exercise app metadata fixtures with valid, missing, and malformed identity values; verify that only valid identity triples are accepted for comparison. [app_test.go](../internal/linkcore/app_test.go) |
+| Paired install and removal | [Install reports success only if the verified phone's installed-app readback exactly matches the input app's bundle identifier, version, and build.](../project.catalog.json#L521) | Compare the signed input with phone-side readback. Matching bundle identifier, version, and build permits success; a mismatch in any one field must not. [README.md](../README.md) |
+| Paired install and removal | [App removal targets the verified phone and requested app](../project.catalog.json#L533) | Request removal through the owner socket and verify that the daemon addresses that app on its configured phone, not another Tailnet device. [architecture.md](architecture.md) |
+| Device-operation admission | [App lifecycle requests do not execute concurrently on the device](../project.catalog.json#L545) | Submit overlapping app lifecycle requests for one profile and observe that their device-side work is serialized. [architecture.md](architecture.md) |
+| Exact installed-app query | [App read returns only the requested app's metadata](../project.catalog.json#L557) | Query an installed bundle identifier on a phone with multiple apps and verify that the response contains that app's metadata, not an app inventory. [README.md](../README.md) |
+| Exact installed-app query | [Confirmed app absence is represented as null](../project.catalog.json#L569) | Query an identifier the phone confirms is absent and verify that the response contains `app: null`. [README.md](../README.md) |
+| Exact installed-app query | [A failed app read is not reported as absence](../project.catalog.json#L581) | Interrupt or fail the app metadata service during a query and observe an error rather than a successful `app: null` response. [README.md](../README.md) |
 
 ### Original screenshot integrity and failure isolation
 
-Review · 10 atoms · [`original-screenshot-output`](../project.catalog.json#L585)
+Review · 10 atoms · [`original-screenshot-output`](../project.catalog.json#L595)
 
 A successful capture preserves the phone's original PNG through the socket and file handoff. Invalid, stalled, or contended captures fail without taking ownership of the paired session.
 
 | Owner | Atom | Acceptance condition |
 | --- | --- | --- |
-| Original PNG file export | [The exported PNG is the original full-device image](../project.catalog.json#L591) | Compare the valid PNG received from the device with the exported file byte-for-byte and verify that the full image is retained without cropping, scaling, or re-encoding. [remote-capture.md](remote-capture.md) |
-| Original PNG file export | [Screenshot framing preserves the first binary byte after the JSON header](../project.catalog.json#L603) | Deliver a newline-terminated JSON header and initial PNG bytes in one socket read. The client must consume exactly `image_bytes` payload bytes without losing the buffered prefix. [remote-capture.md](remote-capture.md) |
-| Original PNG file export | [The screenshot payload is capped at 64 MiB](../project.catalog.json#L615) | Supply a payload length above 64 MiB and verify that the client rejects it. [remote-capture.md](remote-capture.md) |
-| Original PNG file export | [Screenshot export rejects data that is not a decodable PNG.](../project.catalog.json#L627) | Present a truncated or malformed PNG and a decodable PNG above 16 megapixels; neither may be reported as a successful export. [remote-capture.md](remote-capture.md) |
-| Original PNG file export | [Screenshot export rejects PNGs above 16 megapixels.](../project.catalog.json#L639) | Present a truncated or malformed PNG and a decodable PNG above 16 megapixels; neither may be reported as a successful export. [remote-capture.md](remote-capture.md) |
-| Original PNG file export | [Screenshot export creates a new file without overwriting an existing file.](../project.catalog.json#L651) | Export to a nonexistent target and inspect its access mode; repeat with an existing target and verify that the existing bytes are unchanged. [screenshot.go](../cmd/lyo-nodus-ios-ota/screenshot.go) |
-| Original PNG file export | [Screenshot export creates the file with owner-only permissions.](../project.catalog.json#L663) | Export to a nonexistent target and inspect its access mode; repeat with an existing target and verify that the existing bytes are unchanged. [screenshot.go](../cmd/lyo-nodus-ios-ota/screenshot.go) |
-| Bounded screenshot service call | [The Instruments screenshot RPC has a five-second deadline](../project.catalog.json#L675) | Stall the screenshot RPC after service setup and observe that it is bounded by the five-second RPC deadline. [remote-capture.md](remote-capture.md) |
-| Bounded screenshot service call | [Screenshot failure leaves pairing and install readiness intact](../project.catalog.json#L687) | Fail an inner screenshot service call and verify that the outer session is neither closed nor reacquired and that install readiness does not change. [remote-capture.md](remote-capture.md) |
-| Device-operation admission | [A screenshot request that cannot be admitted receives an explicit busy response.](../project.catalog.json#L699) | Request a screenshot during a conflicting device operation and observe an explicit busy rejection rather than a hanging request or an apparent capture success. [remote-capture.md](remote-capture.md) |
+| Original PNG file export | [The exported PNG is the original full-device image](../project.catalog.json#L601) | Compare the valid PNG received from the device with the exported file byte-for-byte and verify that the full image is retained without cropping, scaling, or re-encoding. [remote-capture.md](remote-capture.md) |
+| Original PNG file export | [Screenshot framing preserves the first binary byte after the JSON header](../project.catalog.json#L613) | Deliver a newline-terminated JSON header and initial PNG bytes in one socket read. The client must consume exactly `image_bytes` payload bytes without losing the buffered prefix. [remote-capture.md](remote-capture.md) |
+| Original PNG file export | [The screenshot payload is capped at 64 MiB](../project.catalog.json#L625) | Supply a payload length above 64 MiB and verify that the client rejects it. [remote-capture.md](remote-capture.md) |
+| Original PNG file export | [Screenshot export rejects data that is not a decodable PNG.](../project.catalog.json#L637) | Present a truncated or malformed PNG and a decodable PNG above 16 megapixels; neither may be reported as a successful export. [remote-capture.md](remote-capture.md) |
+| Original PNG file export | [Screenshot export rejects PNGs above 16 megapixels.](../project.catalog.json#L649) | Present a truncated or malformed PNG and a decodable PNG above 16 megapixels; neither may be reported as a successful export. [remote-capture.md](remote-capture.md) |
+| Original PNG file export | [Screenshot export creates a new file without overwriting an existing file.](../project.catalog.json#L661) | Export to a nonexistent target and inspect its access mode; repeat with an existing target and verify that the existing bytes are unchanged. [screenshot.go](../cmd/lyo-nodus-ios-ota/screenshot.go) |
+| Original PNG file export | [Screenshot export creates the file with owner-only permissions.](../project.catalog.json#L673) | Export to a nonexistent target and inspect its access mode; repeat with an existing target and verify that the existing bytes are unchanged. [screenshot.go](../cmd/lyo-nodus-ios-ota/screenshot.go) |
+| Bounded screenshot service call | [The Instruments screenshot RPC has a five-second deadline](../project.catalog.json#L685) | Stall the screenshot RPC after service setup and observe that it is bounded by the five-second RPC deadline. [remote-capture.md](remote-capture.md) |
+| Bounded screenshot service call | [Screenshot failure leaves pairing and install readiness intact](../project.catalog.json#L697) | Fail an inner screenshot service call and verify that the outer session is neither closed nor reacquired and that install readiness does not change. [remote-capture.md](remote-capture.md) |
+| Device-operation admission | [A screenshot request that cannot be admitted receives an explicit busy response.](../project.catalog.json#L709) | Request a screenshot during a conflicting device operation and observe an explicit busy rejection rather than a hanging request or an apparent capture success. [remote-capture.md](remote-capture.md) |
 
 ### Native XCTest routing and selection
 
-Execution · 8 atoms · [`native-test-targeting`](../project.catalog.json#L713)
+Execution · 8 atoms · [`native-test-targeting`](../project.catalog.json#L723)
 
 The daemon runs signed products through Apple services on its verified phone, and the executed tests match the requested bundle, methods, unit mode, or plan.
 
 | Owner | Atom | Acceptance condition |
 | --- | --- | --- |
-| Verified Apple test services | [XCTest targets the phone using the existing verified RSD device entry.](../project.catalog.json#L719) | Observe testmanagerd, CoreDevice appservice, and openstdio using the install device's verified `DeviceEntry`. Verify that execution does not consult Xcode destinations, local usbmuxd, or WebDriverAgent. [remote-capture.md](remote-capture.md) |
-| Verified Apple test services | [Developer services are discovered on the paired device after image mounting](../project.catalog.json#L731) | After mounting the developer image, observe discovery of the required test services through the paired phone's RSD topology. [remote-capture.md](remote-capture.md) |
-| Bundle, method, and unit-test selection | [Whole-bundle mode runs the signed bundle without a method filter](../project.catalog.json#L743) | Run `run-tests --all` against a signed bundle with known test cases and compare the executed cases with the bundle's runnable cases. [README.md](../README.md) |
-| Bundle, method, and unit-test selection | [Selected-method mode runs the requested methods](../project.catalog.json#L755) | Select a known subset of methods and verify that the execution results contain those methods and no unselected methods. [README.md](../README.md) |
-| Bundle, method, and unit-test selection | [Skipped methods are not executed](../project.catalog.json#L767) | Exclude a known runnable method and verify that it does not execute while the remaining requested methods do. [README.md](../README.md) |
-| Bundle, method, and unit-test selection | [Unit mode runs native unit tests on the paired phone](../project.catalog.json#L779) | Run `--unit` with an installed signed unit-test product and observe its cases execute on the verified device. [README.md](../README.md) |
-| Bundle, method, and unit-test selection | [Plan mode takes targets, environment, and test selections from the Xcode-generated .xctestrun file.](../project.catalog.json#L791) | Use an `.xctestrun` file with identifiable targets, an environment value, and method selections; compare the resolved run with all three inputs. [README.md](../README.md) |
-| Bundle, method, and unit-test selection | [Plan execution requires previously installed test products](../project.catalog.json#L803) | Reference a signed test product not installed on the phone and verify that plan mode does not run it or substitute a build or installation step. [README.md](../README.md) |
+| Verified Apple test services | [XCTest targets the phone using the existing verified RSD device entry.](../project.catalog.json#L729) | Observe testmanagerd, CoreDevice appservice, and openstdio using the install device's verified `DeviceEntry`. Verify that execution does not consult Xcode destinations, local usbmuxd, or WebDriverAgent. [remote-capture.md](remote-capture.md) |
+| Verified Apple test services | [Developer services are discovered on the paired device after image mounting](../project.catalog.json#L741) | After mounting the developer image, observe discovery of the required test services through the paired phone's RSD topology. [remote-capture.md](remote-capture.md) |
+| Bundle, method, and unit-test selection | [Whole-bundle mode runs the signed bundle without a method filter](../project.catalog.json#L753) | Run `run-tests --all` against a signed bundle with known test cases and compare the executed cases with the bundle's runnable cases. [README.md](../README.md) |
+| Bundle, method, and unit-test selection | [Selected-method mode runs the requested methods](../project.catalog.json#L765) | Select a known subset of methods and verify that the execution results contain those methods and no unselected methods. [README.md](../README.md) |
+| Bundle, method, and unit-test selection | [Skipped methods are not executed](../project.catalog.json#L777) | Exclude a known runnable method and verify that it does not execute while the remaining requested methods do. [README.md](../README.md) |
+| Bundle, method, and unit-test selection | [Unit mode runs native unit tests on the paired phone](../project.catalog.json#L789) | Run `--unit` with an installed signed unit-test product and observe its cases execute on the verified device. [README.md](../README.md) |
+| Bundle, method, and unit-test selection | [Plan mode takes targets, environment, and test selections from the Xcode-generated .xctestrun file.](../project.catalog.json#L801) | Use an `.xctestrun` file with identifiable targets, an environment value, and method selections; compare the resolved run with all three inputs. [README.md](../README.md) |
+| Bundle, method, and unit-test selection | [Plan execution requires previously installed test products](../project.catalog.json#L813) | Reference a signed test product not installed on the phone and verify that plan mode does not run it or substitute a build or installation step. [README.md](../README.md) |
 
 ### Native interactions and test artifacts
 
-Review · 3 atoms · [`native-test-observations`](../project.catalog.json#L817)
+Review · 3 atoms · [`native-test-observations`](../project.catalog.json#L827)
 
 A physical-device run demonstrates native XCTest input and produces inspectable artifacts tied to that execution.
 
 | Owner | Atom | Acceptance condition |
 | --- | --- | --- |
-| Verified Apple test services | [An XCTest tap generates a real tap event on the paired phone from within the signed runner.](../project.catalog.json#L823) | Run a test with a tap and a swipe and observe the expected on-device UI changes from both events within the signed test run. [remote-capture.md](remote-capture.md) |
-| Verified Apple test services | [An XCTest swipe generates a real swipe event on the paired phone from within the signed runner.](../project.catalog.json#L835) | Run a test with a tap and a swipe and observe the expected on-device UI changes from both events within the signed test run. [remote-capture.md](remote-capture.md) |
-| Test reports and artifacts | [JUnit XML and any returned JSON results, logs, and attachments describe the same native XCTest run.](../project.catalog.json#L847) | Run a fixture that produces logs and an attachment. Parse the JUnit XML, compare its case outcomes with JSON, and inspect the associated log and attachment outputs. [README.md](../README.md) |
+| Verified Apple test services | [An XCTest tap generates a real tap event on the paired phone from within the signed runner.](../project.catalog.json#L833) | Run a test with a tap and a swipe and observe the expected on-device UI changes from both events within the signed test run. [remote-capture.md](remote-capture.md) |
+| Verified Apple test services | [An XCTest swipe generates a real swipe event on the paired phone from within the signed runner.](../project.catalog.json#L845) | Run a test with a tap and a swipe and observe the expected on-device UI changes from both events within the signed test run. [remote-capture.md](remote-capture.md) |
+| Test reports and artifacts | [JUnit XML and any returned JSON results, logs, and attachments describe the same native XCTest run.](../project.catalog.json#L857) | Run a fixture that produces logs and an attachment. Parse the JUnit XML, compare its case outcomes with JSON, and inspect the associated log and attachment outputs. [README.md](../README.md) |
 
 ### Sampling attribution and measurement fidelity
 
-Review · 9 atoms · [`sampling-measurement-fidelity`](../project.catalog.json#L861)
+Review · 9 atoms · [`sampling-measurement-fidelity`](../project.catalog.json#L871)
 
 Process samples describe only the target PID, missing observations are not reconstructed, and device-wide metrics are not attributed to the target app.
 
 | Owner | Atom | Acceptance condition |
 | --- | --- | --- |
-| Target process CPU and memory | [Process CPU and memory measurements are exported only for the target app's resolved PID.](../project.catalog.json#L867) | Resolve a bundle identifier and sample on the same Instruments connection while other processes are active. Verify that exported process rows contain only the target PID, CPU as a percentage of one core, and physical footprint in bytes when reported. [architecture.md](architecture.md) |
-| Target process CPU and memory | [Optional launch brings the target to the foreground on an unlocked phone](../project.catalog.json#L879) | Start a process sample with `--launch` on an unlocked phone and observe the requested app in the foreground before collection. [README.md](../README.md) |
-| Target process CPU and memory | [CPU warm-up is excluded from CPU observation counts](../project.catalog.json#L891) | Inspect the first process reading: it may supply memory, but it must not count as a CPU observation. Compare the CPU count with readings that actually report CPU. [architecture.md](architecture.md) |
-| Target process CPU and memory | [Missing process rows are explicit rather than zero CPU](../project.catalog.json#L903) | Suspend or idle the app until its PID is omitted from updates and verify that the missing observation is indicated without a fabricated zero-CPU row. [architecture.md](architecture.md) |
-| Target process CPU and memory | [iOS 27 Sysmontap receives a nonempty system attribute selection during setup.](../project.catalog.json#L915) | Inspect setup on iOS 27 for the static physical memory attribute and confirm that the resulting system row is absent from exported process samples. [architecture.md](architecture.md) |
-| Target process CPU and memory | [Process sampling does not export the system row returned by iOS 27 Sysmontap.](../project.catalog.json#L927) | Inspect setup on iOS 27 for the static physical memory attribute and confirm that the resulting system row is absent from exported process samples. [architecture.md](architecture.md) |
-| Device metrics and app state notifications | [FPS observations retain device scope.](../project.catalog.json#L939) | Select each metric and verify that its observations are presented as device-wide developer-service data, not measurements for the requested app. [README.md](../README.md) |
-| Device metrics and app state notifications | [Network observations retain device scope.](../project.catalog.json#L951) | Select each metric and verify that its observations are presented as device-wide developer-service data, not measurements for the requested app. [README.md](../README.md) |
-| Device metrics and app state notifications | [Each reported app-state notification is attributed to the app identified by the source notification.](../project.catalog.json#L963) | Observe a state event for an app other than the sampling target and verify that the output identifies the app reported by the event. [README.md](../README.md) |
+| Target process CPU and memory | [Process CPU and memory measurements are exported only for the target app's resolved PID.](../project.catalog.json#L877) | Resolve a bundle identifier and sample on the same Instruments connection while other processes are active. Verify that exported process rows contain only the target PID, CPU as a percentage of one core, and physical footprint in bytes when reported. [architecture.md](architecture.md) |
+| Target process CPU and memory | [Optional launch brings the target to the foreground on an unlocked phone](../project.catalog.json#L889) | Start a process sample with `--launch` on an unlocked phone and observe the requested app in the foreground before collection. [README.md](../README.md) |
+| Target process CPU and memory | [CPU warm-up is excluded from CPU observation counts](../project.catalog.json#L901) | Inspect the first process reading: it may supply memory, but it must not count as a CPU observation. Compare the CPU count with readings that actually report CPU. [architecture.md](architecture.md) |
+| Target process CPU and memory | [Missing process rows are explicit rather than zero CPU](../project.catalog.json#L913) | Suspend or idle the app until its PID is omitted from updates and verify that the missing observation is indicated without a fabricated zero-CPU row. [architecture.md](architecture.md) |
+| Target process CPU and memory | [iOS 27 Sysmontap receives a nonempty system attribute selection during setup.](../project.catalog.json#L925) | Inspect setup on iOS 27 for the static physical memory attribute and confirm that the resulting system row is absent from exported process samples. [architecture.md](architecture.md) |
+| Target process CPU and memory | [Process sampling does not export the system row returned by iOS 27 Sysmontap.](../project.catalog.json#L937) | Inspect setup on iOS 27 for the static physical memory attribute and confirm that the resulting system row is absent from exported process samples. [architecture.md](architecture.md) |
+| Device metrics and app state notifications | [FPS observations retain device scope.](../project.catalog.json#L949) | Select each metric and verify that its observations are presented as device-wide developer-service data, not measurements for the requested app. [README.md](../README.md) |
+| Device metrics and app state notifications | [Network observations retain device scope.](../project.catalog.json#L961) | Select each metric and verify that its observations are presented as device-wide developer-service data, not measurements for the requested app. [README.md](../README.md) |
+| Device metrics and app state notifications | [Each reported app-state notification is attributed to the app identified by the source notification.](../project.catalog.json#L973) | Observe a state event for an app other than the sampling target and verify that the output identifies the app reported by the event. [README.md](../README.md) |
 
 ### Sampling stream, coverage, and connection ownership
 
-Execution · 5 atoms · [`sampling-stream-and-lifetime`](../project.catalog.json#L977)
+Execution · 5 atoms · [`sampling-stream-and-lifetime`](../project.catalog.json#L987)
 
 The client can inspect actual coverage and interruptions, and sampling owns the inner developer connection only for the life of the request.
 
 | Owner | Atom | Acceptance condition |
 | --- | --- | --- |
-| Sampling stream and coverage | [Sampling output is a bounded newline-delimited JSON stream](../project.catalog.json#L983) | Read the stream incrementally and verify that each bounded line decodes independently as JSON without waiting for sampling to finish. [architecture.md](architecture.md) |
-| Sampling stream and coverage | [The final summary reports measured coverage rather than requested duration](../project.catalog.json#L995) | Reconcile the final observation count and first-to-last coverage with the observed stream, and check that elapsed time and dropped-message count are reported separately. [architecture.md](architecture.md) |
-| Sampling stream and coverage | [An interrupted inner connection is explicit in the result](../project.catalog.json#L1007) | Interrupt the developer connection while leaving the client connected and observe an interruption indication rather than a successful report of full coverage. [README.md](../README.md) |
-| Sampling stream and coverage | [The setup timeout does not truncate a valid sampling interval](../project.catalog.json#L1019) | Negotiate successfully and request a duration longer than the setup timeout; observe the collector remain open through the requested interval. [architecture.md](architecture.md) |
-| Sampling stream and coverage | [Disconnecting the client closes only the sampling service](../project.catalog.json#L1031) | Disconnect mid-run, observe the inner connection close, and complete a subsequent app read without reacquiring RemotePairing. [architecture.md](architecture.md) |
+| Sampling stream and coverage | [Sampling output is a bounded newline-delimited JSON stream](../project.catalog.json#L993) | Read the stream incrementally and verify that each bounded line decodes independently as JSON without waiting for sampling to finish. [architecture.md](architecture.md) |
+| Sampling stream and coverage | [The final summary reports measured coverage rather than requested duration](../project.catalog.json#L1005) | Reconcile the final observation count and first-to-last coverage with the observed stream, and check that elapsed time and dropped-message count are reported separately. [architecture.md](architecture.md) |
+| Sampling stream and coverage | [An interrupted inner connection is explicit in the result](../project.catalog.json#L1017) | Interrupt the developer connection while leaving the client connected and observe an interruption indication rather than a successful report of full coverage. [README.md](../README.md) |
+| Sampling stream and coverage | [The setup timeout does not truncate a valid sampling interval](../project.catalog.json#L1029) | Negotiate successfully and request a duration longer than the setup timeout; observe the collector remain open through the requested interval. [architecture.md](architecture.md) |
+| Sampling stream and coverage | [Disconnecting the client closes only the sampling service](../project.catalog.json#L1041) | Disconnect mid-run, observe the inner connection close, and complete a subsequent app read without reacquiring RemotePairing. [architecture.md](architecture.md) |
 
 ### Paired location behavior and HTTPS authority
 
-Review · 7 atoms · [`location-effect-and-authority`](../project.catalog.json#L1045)
+Review · 7 atoms · [`location-effect-and-authority`](../project.catalog.json#L1055)
 
 Location control affects the verified phone and supports renewal and persistence without widening the optional HTTPS listener's authority.
 
 | Owner | Atom | Acceptance condition |
 | --- | --- | --- |
-| Location renewal and persistence | [A valid location request sets the configured phone's system location to the requested coordinates.](../project.catalog.json#L1051) | Apply a location through the paired daemon and observe the requested location on the verified phone; a successful client response alone is not sufficient. [README.md](../README.md) |
-| Location renewal and persistence | [Renewal maintains the requested system location](../project.catalog.json#L1063) | Exercise renewal while an override remains requested and observe that the paired phone still reports the intended location after renewal. [architecture.md](architecture.md) |
-| Location renewal and persistence | [Persistent location survives the end of the requesting client](../project.catalog.json#L1075) | Apply a persistent location and close the client; verify on the paired phone that the location remains in effect. [architecture.md](architecture.md) |
-| Location-only Tailnet HTTPS interface | [The location HTTPS listener is disabled unless explicitly configured.](../project.catalog.json#L1087) | Verify that no location HTTPS listener exists without configuration, and that enabling it binds to the configured Tailnet address rather than all interfaces. [architecture.md](architecture.md) |
-| Location-only Tailnet HTTPS interface | [When enabled, the location HTTPS listener binds only to the host's Tailnet address.](../project.catalog.json#L1099) | Verify that no location HTTPS listener exists without configuration, and that enabling it binds to the configured Tailnet address rather than all interfaces. [architecture.md](architecture.md) |
-| Location-only Tailnet HTTPS interface | [HTTPS location authorization is scoped to the device](../project.catalog.json#L1111) | Submit a valid location request with the configured device's credential, then with no credential and with one scoped to a different device. Only the first may be authorized. [architecture.md](architecture.md) |
-| Location-only Tailnet HTTPS interface | [A location credential does not grant other daemon capabilities](../project.catalog.json#L1123) | Using a valid location credential, attempt app management, file reads, and arbitrary developer-service calls; none may be dispatched through HTTPS. [architecture.md](architecture.md) |
+| Location renewal and persistence | [A valid location request sets the configured phone's system location to the requested coordinates.](../project.catalog.json#L1061) | Apply a location through the paired daemon and observe the requested location on the verified phone; a successful client response alone is not sufficient. [README.md](../README.md) |
+| Location renewal and persistence | [Renewal maintains the requested system location](../project.catalog.json#L1073) | Exercise renewal while an override remains requested and observe that the paired phone still reports the intended location after renewal. [architecture.md](architecture.md) |
+| Location renewal and persistence | [Persistent location survives the end of the requesting client](../project.catalog.json#L1085) | Apply a persistent location and close the client; verify on the paired phone that the location remains in effect. [architecture.md](architecture.md) |
+| Location-only Tailnet HTTPS interface | [The location HTTPS listener is disabled unless explicitly configured.](../project.catalog.json#L1097) | Verify that no location HTTPS listener exists without configuration, and that enabling it binds to the configured Tailnet address rather than all interfaces. [architecture.md](architecture.md) |
+| Location-only Tailnet HTTPS interface | [When enabled, the location HTTPS listener binds only to the host's Tailnet address.](../project.catalog.json#L1109) | Verify that no location HTTPS listener exists without configuration, and that enabling it binds to the configured Tailnet address rather than all interfaces. [architecture.md](architecture.md) |
+| Location-only Tailnet HTTPS interface | [HTTPS location authorization is scoped to the device](../project.catalog.json#L1121) | Submit a valid location request with the configured device's credential, then with no credential and with one scoped to a different device. Only the first may be authorized. [architecture.md](architecture.md) |
+| Location-only Tailnet HTTPS interface | [A location credential does not grant other daemon capabilities](../project.catalog.json#L1133) | Using a valid location credential, attempt app management, file reads, and arbitrary developer-service calls; none may be dispatched through HTTPS. [architecture.md](architecture.md) |
 
 ### Source provenance and build verification
 
-Review · 4 atoms · [`source-and-build-verification`](../project.catalog.json#L1137)
+Review · 4 atoms · [`source-and-build-verification`](../project.catalog.json#L1147)
 
 The release candidate can be traced to the pinned and patched dependency and to its build metadata, with repository tests reviewed separately from physical-device evidence.
 
 | Owner | Atom | Acceptance condition |
 | --- | --- | --- |
-| Pinned Link Core dependency and notices | [Link Core uses the pinned go-ios commit and repository patch](../project.catalog.json#L1143) | Compare the upstream revision and patch used in the build with the repository's exact pin and downstream patch; a moving upstream reference is not sufficient. [architecture.md](architecture.md) |
-| Pinned Link Core dependency and notices | [The derived Link Core code retains go-ios attribution and MIT terms](../project.catalog.json#L1155) | Review the notices accompanying the derived code for the upstream copyright and MIT permission and warranty terms. [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) |
-| Build identity and repository tests | [The candidate executable is identified by its build metadata](../project.catalog.json#L1167) | Build the named macOS executable through the repository build entry point and identify the candidate using executable build metadata, not the README's documentation revision. [architecture.md](architecture.md) |
-| Build identity and repository tests | [Repository tests provide inspectable build verification](../project.catalog.json#L1179) | Run the repository test entry point and inspect its exit result and failing checks, if any. Do not use that result as evidence of roaming or actual phone behavior. [test.sh](../scripts/test.sh) |
+| Pinned Link Core dependency and notices | [Link Core uses the pinned go-ios commit and repository patch](../project.catalog.json#L1153) | Compare the upstream revision and patch used in the build with the repository's exact pin and downstream patch; a moving upstream reference is not sufficient. [architecture.md](architecture.md) |
+| Pinned Link Core dependency and notices | [The derived Link Core code retains go-ios attribution and MIT terms](../project.catalog.json#L1165) | Review the notices accompanying the derived code for the upstream copyright and MIT permission and warranty terms. [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) |
+| Build identity and repository tests | [The candidate executable is identified by its build metadata](../project.catalog.json#L1177) | Build the named macOS executable through the repository build entry point and identify the candidate using executable build metadata, not the README's documentation revision. [architecture.md](architecture.md) |
+| Build identity and repository tests | [Repository tests provide inspectable build verification](../project.catalog.json#L1189) | Run the repository test entry point and inspect its exit result and failing checks, if any. Do not use that result as evidence of roaming or actual phone behavior. [test.sh](../scripts/test.sh) |
 
 ### Artifact handoff and independent macOS installation
 
-Delivery · 3 atoms · [`macos-release-handoff`](../project.catalog.json#L1193)
+Delivery · 3 atoms · [`macos-release-handoff`](../project.catalog.json#L1203)
 
 Each Mac receives a corresponding published binary and receipt, runs its own unprivileged service, and retains local ownership of its Apple pairing.
 
 | Owner | Atom | Acceptance condition |
 | --- | --- | --- |
-| Chicago Garage artifact handoff | [The binaries delivered to the two Macs match their Garage publication](../project.catalog.json#L1199) | Compare each delivered binary and receipt with the corresponding release artifact and receipt in Chicago's Garage repos storage. [README.md](../README.md) |
-| Chicago Garage artifact handoff | [Pairing material is outside the artifact handoff](../project.catalog.json#L1211) | Inspect the release handoff and verify that neither Mac depends on Garage for its Apple pairing identity or active tunnel. [architecture.md](architecture.md) |
-| Unprivileged macOS service installation | [Launchd runs Lyo Nodus iOS OTA as the Mac owner](../project.catalog.json#L1223) | Use the install entry point and inspect the launchd-managed process: it must execute the delivered `lyo-nodus-ios-ota` binary under the owning user, not root. [install.sh](../scripts/install.sh) |
+| Chicago Garage artifact handoff | [The binaries delivered to the two Macs match their Garage publication](../project.catalog.json#L1209) | Compare each delivered binary and receipt with the corresponding release artifact and receipt in Chicago's Garage repos storage. [README.md](../README.md) |
+| Chicago Garage artifact handoff | [Pairing material is outside the artifact handoff](../project.catalog.json#L1221) | Inspect the release handoff and verify that neither Mac depends on Garage for its Apple pairing identity or active tunnel. [architecture.md](architecture.md) |
+| Unprivileged macOS service installation | [Launchd runs Lyo Nodus iOS OTA as the Mac owner](../project.catalog.json#L1233) | Use the install entry point and inspect the launchd-managed process: it must execute the delivered `lyo-nodus-ios-ota` binary under the owning user, not root. [install.sh](../scripts/install.sh) |
