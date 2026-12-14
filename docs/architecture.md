@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `1.8.0`
+Document revision: `1.8.1`
 
 Revised: `2026-12-14`
 
@@ -15,6 +15,13 @@ phone. No host media port, second tunnel, public viewer or phone helper
 is created. Link Core negotiates the display, and the Mac decodes the
 encoded video with VideoToolbox. Keep only bounded decoder state and
 the latest image. Never log a frame or capture audio.
+
+In 1.8.1 the negotiated RTP payload type identifies the track. The
+parameter sets carried in the stream identify the codec. Select one
+depacketizer from those headers and require random access before
+publishing media. On the paired iPhone, payload type 100 carried HEVC
+parameter sets and HEVC IDR fragments. A fixed mapping from 100 to AVC
+dropped every picture despite continuous packet sequence numbers.
 
 An explicitly interactive client can use Universal HID during the same
 operation. Touches remain serialized and bound to that operation and

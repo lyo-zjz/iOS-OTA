@@ -1,6 +1,6 @@
 # Remote Capture
 
-Document revision: 1.9.0
+Document revision: 1.9.1
 Revised: 2026-12-14
 Status: current iOS OTA capture contract
 
@@ -62,6 +62,13 @@ It uses the most recent decoded video image, with its original frame
 sequence and receive time. Use Screenshot when original device pixels
 are required. Closing control input ends capture. All modes leave
 audio, clipboard, location, and unrelated app operations alone.
+
+The codec in `video_ready` comes from the received video parameters.
+Check for a decoded frame even when the transport is reporting traffic.
+On December 14, the first 1.8.0 device test received 1,334 packets in
+five seconds but displayed zero frames. A metadata-only comparison found
+HEVC parameters and three HEVC IDR frames in a 114-frame sample on
+the payload number assigned to AVC in the offer.
 
 Measure setup to first decoded frame separately from warm interaction.
 Compare contact to observed screen change for matched controls. Count
