@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-const ModuleVersion = "1.8.1"
+const ModuleVersion = "1.8.2"
 const PinnedLinkCoreCommit = "ce32daee2115b3d25eebb1f23cfa892df0e82503"
 
 type DoctorReport struct {

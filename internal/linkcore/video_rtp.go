@@ -103,6 +103,7 @@ type videoReceiver struct {
 	stats                     VideoStats
 	decoder                   depacketizer
 	started, lastPLI          time.Time
+	lastMotion                time.Time
 	highest                   uint32
 	timestamp                 uint32
 	partial, discard, needKey bool
@@ -166,6 +167,24 @@ func (r *videoReceiver) acknowledge(ts uint32) error {
 	binary.BigEndian.PutUint32(b[4:], r.local)
 	binary.BigEndian.PutUint32(b[12:], ts)
 	return r.feedback(b[:])
+}
+
+// The encoder may stop refining text when a large transition finishes.
+// One clean reference replaces the low-fidelity prediction chain. Small
+// idle updates and the new reference itself must not rearm the request.
+func (r *videoReceiver) observePicture(now time.Time, size int, key bool) error {
+	const motionBytes = 8 << 10
+	const settle = 140 * time.Millisecond
+	switch {
+	case key:
+		r.lastMotion = time.Time{}
+	case size >= motionBytes:
+		r.lastMotion = now
+	case !r.lastMotion.IsZero() && now.Sub(r.lastMotion) >= settle && now.Sub(r.lastPLI) >= 500*time.Millisecond:
+		r.lastMotion = time.Time{}
+		return r.requestKey(now)
+	}
+	return nil
 }
 
 // feed accepts media only from the RSD peer. The RTP decoders can retain
@@ -243,6 +262,9 @@ func (r *videoReceiver) feed(raw []byte, peer net.Addr, now time.Time) (*VideoFr
 		r.stats.Skipped++
 		r.needKey = true
 		return nil, nil, r.requestKey(now)
+	}
+	if err := r.observePicture(now, len(data), key); err != nil {
+		return nil, nil, err
 	}
 	r.needKey = false
 	r.stats.Frames++

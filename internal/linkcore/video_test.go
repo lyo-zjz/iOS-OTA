@@ -136,6 +136,45 @@ func TestVideoRTP(t *testing.T) {
 	}
 }
 
+func TestVideoRefreshesOnlyAfterMotion(t *testing.T) {
+	var requests int
+	r := videoReceiver{videoTrack: videoTrack{local: 4, remote: 8}, write: func(b []byte, _ net.Addr) (int, error) {
+		requests++
+		var pli rtcp.PictureLossIndication
+		if err := pli.Unmarshal(b); err != nil || pli.SenderSSRC != 4 || pli.MediaSSRC != 8 {
+			t.Fatal(pli, err)
+		}
+		return len(b), nil
+	}}
+	start := time.Now()
+	observe := func(ms, size int, key bool, want int) {
+		t.Helper()
+		err := r.observePicture(start.Add(time.Duration(ms)*time.Millisecond), size, key)
+		if err != nil || requests != want {
+			t.Fatalf("at %d ms expected %d key requests, got %d (%v)", ms, want, requests, err)
+		}
+	}
+	observe(0, 100000, true, 0)
+	for i := 1; i < 60; i++ {
+		observe(i*20, 300, false, 0)
+	}
+	for i := 60; i < 80; i++ {
+		observe(i*20, 14000, false, 0)
+	}
+	observe(1700, 200, false, 0)
+	observe(1740, 200, false, 1)
+	observe(1750, 100000, true, 1)
+	observe(1900, 14000, false, 1)
+	observe(2070, 200, false, 1)
+	observe(2270, 200, false, 2)
+	for i := 115; i < 180; i++ {
+		observe(i*20, 300, false, 2)
+	}
+	observe(3700, 14000, false, 2)
+	observe(3710, 100000, true, 2)
+	observe(4000, 300, false, 2)
+}
+
 func TestVideoClientRejectsInvalidFraming(t *testing.T) {
 	valid := Response{Event: "video_access_unit", OK: true, Generation: 5, Frame: &VideoFrame{Sequence: 1, ReceivedAt: time.Now(), Codec: "h264", Bytes: 4}}
 	for _, n := range []int{-1, 0, 4, maxVideoBytes + 1} {
