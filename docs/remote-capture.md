@@ -1,6 +1,6 @@
 # Remote Capture
 
-Document revision: 1.9.2
+Document revision: 1.10.0
 Revised: 2026-12-14
 Status: current iOS OTA capture contract
 
@@ -83,6 +83,59 @@ media average excludes outer tunnel and link overhead. Report PNG
 bytes per successful capture separately. Decoder output measures the
 stream delivered to the paired Mac. Use the separate Core Animation
 metric to sample device composition. Stop capture during ordinary use.
+
+### Paired-device acceptance, December 14, 2026 UTC
+
+The [release tests](https://github.com/lyo-zjz/iOS-OTA/actions/runs/49265404984)
+passed for `3e4b22e`. Both Macs received the same signed Darwin ARM64
+binary after readback from Chicago Garage. Mac mini activated 1.8.2 at
+10:36:27 and MacBook Air at 10:36:35. The peer stayed available while
+the local LaunchAgent restarted. Both reported an active first generation,
+a matching installation of Nodus 3.82.2 (629) and an available display
+service. Both retained their existing profile and LaunchAgent contents.
+The executable and both acceptance receipts were read back under the
+following key and its adjacent suffixes in bucket `repos`.
+
+```text
+lyo-nodus/releases/ios-ota/1.8.2/f352a6f231debfaa756517338147e92c0796a3cd34b5072079dd4cfaf812724f.darwin-arm64
+```
+
+The phone paired with mini sent 2,023 HEVC pictures over 34.000 seconds
+without an injected gesture. The Mac decoded every picture, counted
+4,386,998 incoming bytes and sent 34,012 feedback bytes. The Mac decoded its
+first picture in 737 ms including setup. Air decoded 292 pictures
+over 5.001 seconds. Its first picture took 513 ms. Neither run observed a
+packet gap or a skipped frame. Both tunnels were still active afterwards.
+The native preview also presented 24 synthetic frames, mapped an in-bounds
+drag, ignored an outside click and closed without sending phone input.
+
+The local moving-text test used the 1.8.2 receiver and CLI source on mini
+before distribution. Starting on Account, each route tapped Detail, Usage,
+Detail and Account, then swiped to the same four targets. A new verified
+screen had to confirm both the module labels and the selected segment.
+Tap contact lasted 65 ms and drag contact lasted 440 ms. The separate
+Screenshot route used a subpixel drag for tap, the existing direct Swipe
+command and a new screenshot after each operation. The Video route kept
+one control session open. Both routes checked all eight transitions.
+
+| Median time from command to verified target | Screenshot | Video |
+| --- | ---: | ---: |
+| Tap | 2.149 s | 0.880 s |
+| Swipe | 1.497 s | 1.037 s |
+
+The medians include Mac PNG export and the same local image checks.
+They exclude the pre-action guard, inter-action pause and initial Video
+setup. They are feedback times for an automated reader. They do not measure
+native preview latency, phone render time or a guaranteed link budget.
+
+The 13.297-second Video run decoded 677 frames with 4,865,220 bytes of
+incoming datagrams and 11,636 bytes of feedback. Incoming traffic averaged
+2.93 Mbit/s with a 4.11 Mbit/s maximum across full one-second intervals.
+The Screenshot run retrieved 20 PNGs including guards and transitional
+images, totaling 17,274,141 bytes. Its median PNG was about 895 kB.
+The separate hands-off Chat run averaged 1.03 Mbit/s. Media counters and
+PNG sizes exclude carrier overhead. They cover different elapsed times.
+A single Screenshot has no ongoing traffic after delivery.
 
 ## Swipe
 
