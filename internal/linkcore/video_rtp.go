@@ -38,7 +38,6 @@ type videoTrack struct {
 	addr          *net.UDPAddr
 	local, remote uint32
 	payload       uint8
-	codec         string
 }
 
 func negotiatedTrack(ip net.IP, cfg map[string]any) (videoTrack, error) {
@@ -46,20 +45,52 @@ func negotiatedTrack(ip net.IP, cfg map[string]any) (videoTrack, error) {
 	remote, _ := sampleInteger(cfg["LocalSSRC"])
 	local, _ := sampleInteger(cfg["RemoteSSRC"])
 	pt, _ := sampleInteger(cfg["RxPayloadType"])
-	var codec string
-	// These are the two codec banks in Link Core's video offer.
-	switch pt {
-	case 100:
-		codec = "h264"
-	case 123:
-		codec = "hevc"
-	default:
-		return videoTrack{}, coded("video_codec_unavailable", "DisplayService did not select an offered video codec", nil)
+	if pt != 100 && pt != 123 {
+		return videoTrack{}, coded("video_codec_unavailable", "DisplayService did not select an offered payload type", nil)
 	}
 	if ip.To16() == nil || ip.To4() != nil || port == 0 || port > 65535 || local == 0 || local > 0xffffffff || remote == 0 || remote > 0xffffffff {
 		return videoTrack{}, coded("video_negotiation_failed", "incomplete video transport parameters", nil)
 	}
-	return videoTrack{&net.UDPAddr{IP: ip, Port: int(port)}, uint32(local), uint32(remote), uint8(pt), codec}, nil
+	return videoTrack{&net.UDPAddr{IP: ip, Port: int(port)}, uint32(local), uint32(remote), uint8(pt)}, nil
+}
+
+// DisplayService uses dynamic RTP types. Read the actual VPS or SPS,
+// including in an HEVC aggregation packet or an AVC STAP-A.
+func parameterCodec(payload []byte) string {
+	if len(payload) < 2 || payload[0]&0x80 != 0 {
+		return ""
+	}
+	offset := 0
+	switch {
+	case payload[0]>>1 == 48:
+		offset = 2
+	case payload[0]&31 == 24:
+		offset = 1
+	}
+	if offset == 0 {
+		return parameterNAL(payload)
+	}
+	for p := payload[offset:]; len(p) >= 2; {
+		n := int(binary.BigEndian.Uint16(p))
+		if n == 0 || n > len(p)-2 {
+			return ""
+		}
+		if codec := parameterNAL(p[2 : 2+n]); codec != "" {
+			return codec
+		}
+		p = p[2+n:]
+	}
+	return ""
+}
+
+func parameterNAL(b []byte) string {
+	if len(b) >= 3 && b[0] == 0x40 && b[1] == 1 {
+		return "hevc"
+	}
+	if len(b) >= 4 && b[0]&0x9f == 7 {
+		return "h264"
+	}
+	return ""
 }
 
 type depacketizer interface {
@@ -68,6 +99,7 @@ type depacketizer interface {
 
 type videoReceiver struct {
 	videoTrack
+	codec                     string
 	stats                     VideoStats
 	decoder                   depacketizer
 	started, lastPLI          time.Time
@@ -78,6 +110,9 @@ type videoReceiver struct {
 }
 
 func (r *videoReceiver) reset() {
+	if r.codec == "" {
+		return
+	}
 	if r.codec == "hevc" {
 		d := &rtph265.Decoder{}
 		_ = d.Init()
@@ -147,7 +182,6 @@ func (r *videoReceiver) feed(raw []byte, peer net.Addr, now time.Time) (*VideoFr
 	}
 	if r.stats.Packets == 0 {
 		r.highest = uint32(p.SequenceNumber)
-		r.reset()
 	} else {
 		delta := int16(p.SequenceNumber - uint16(r.highest))
 		if delta <= 0 {
@@ -174,6 +208,17 @@ func (r *videoReceiver) feed(raw []byte, peer net.Addr, now time.Time) (*VideoFr
 	}
 	var units [][]byte
 	var err error
+	if r.decoder == nil {
+		r.codec = parameterCodec(p.Payload)
+		if r.codec == "" {
+			if !p.Marker {
+				return nil, nil, nil
+			}
+			r.stats.Skipped++
+			return nil, nil, r.requestKey(now)
+		}
+		r.reset()
+	}
 	if !r.discard {
 		p.Payload = bytes.Clone(p.Payload)
 		units, err = r.decoder.Decode(&p)

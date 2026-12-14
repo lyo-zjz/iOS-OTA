@@ -85,9 +85,10 @@ func TestVideoRTP(t *testing.T) {
 		t.Fatal("accepted foreign media")
 	}
 	peer = tr.addr
+	send(65534, 100, false, 0x67, 0x42, 0, 0x1f)
 	send(65535, 100, false, 0x7c, 0x85, 0x01, 0x02)
 	got := send(0, 100, true, 0x7c, 0x45, 0x03)
-	if !bytes.Equal(got, []byte{0, 0, 0, 4, 0x65, 1, 2, 3}) || r.highest != 65536 || len(sent) != 1 || binary.BigEndian.Uint32(sent[0][12:]) != 100 {
+	if !bytes.Equal(got, []byte{0, 0, 0, 4, 0x67, 0x42, 0, 0x1f, 0, 0, 0, 4, 0x65, 1, 2, 3}) || r.highest != 65536 || len(sent) != 1 || binary.BigEndian.Uint32(sent[0][12:]) != 100 {
 		t.Fatal(got, r.highest, sent)
 	}
 	if b := send(0, 100, true, 0x65, 1); b != nil || len(sent) != 1 {
@@ -116,10 +117,20 @@ func TestVideoRTP(t *testing.T) {
 	}
 	cfg["RxPayloadType"] = 123
 	h, err := negotiatedTrack(ip, cfg)
-	if err != nil || h.codec != "hevc" {
+	if err != nil || h.payload != 123 {
 		t.Fatal(h, err)
 	}
-	au, key := packAccessUnit(h.codec, [][]byte{{38, 1, 5, 4, 240, 10, 192, 0, 0, 3, 0, 0, 4, 236, 10, 176, 3}})
+	// A real iPhone negotiated PT 100 for HEVC.
+	r = videoReceiver{videoTrack: tr, write: r.write}
+	send(6, 500, false, 96, 1, 0, 3, 64, 1, 5, 0, 3, 66, 1, 3, 0, 3, 68, 1, 2)
+	send(7, 500, false, 98, 1, 0x94, 9)
+	if b := send(8, 500, true, 98, 1, 0x54, 1); !bytes.HasSuffix(b, []byte{0, 0, 0, 4, 40, 1, 9, 1}) || r.codec != "hevc" || r.stats.Frames != 1 {
+		t.Fatal(b, r.codec, r.stats)
+	}
+	if parameterCodec([]byte{0x78, 0, 4, 0x67, 0x42, 0, 0x1f}) != "h264" || parameterCodec([]byte{96, 1, 0, 40, 64, 1, 5}) != "" {
+		t.Fatal("invalid aggregation format")
+	}
+	au, key := packAccessUnit(r.codec, [][]byte{{38, 1, 5, 4, 240, 10, 192, 0, 0, 3, 0, 0, 4, 236, 10, 176, 3}})
 	if !key || !bytes.Equal(au, []byte{0, 0, 0, 3, 38, 1, 5}) {
 		t.Fatal(au, key)
 	}
