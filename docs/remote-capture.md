@@ -1,6 +1,6 @@
 # Remote Capture
 
-Document revision: 1.9.1
+Document revision: 1.9.2
 Revised: 2026-12-14
 Status: current iOS OTA capture contract
 
@@ -69,6 +69,11 @@ On December 14, the first 1.8.0 device test received 1,334 packets in
 five seconds but displayed zero frames. A metadata-only comparison found
 HEVC parameters and three HEVC IDR frames in a 114-frame sample on
 the payload number assigned to AVC in the offer.
+
+After fast page changes, require a readable target in a new frame
+before sending the next action. Neither a touch receipt nor a high
+frame rate proves the text has settled. Video can be lossy. Test both
+movement and subsequent text fidelity in one continuous operation.
 
 Measure setup to first decoded frame separately from warm interaction.
 Compare contact to observed screen change for matched controls. Count
