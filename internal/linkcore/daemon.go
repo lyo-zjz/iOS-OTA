@@ -42,10 +42,12 @@ type Daemon struct {
 	uninstallCount uint64
 	lastErrorCode  string
 	session        sessionHandle
+	endVideo       context.CancelCauseFunc
 	cancel         context.CancelFunc
 }
 
 type sessionHandle interface {
+	Video(context.Context, VideoRequest, <-chan SwipeRequest, func(Response) error) (VideoStats, error)
 	Swipe(context.Context, SwipeRequest) (SwipeReceipt, error)
 	OpenLocation(context.Context) (locationDriver, error)
 	Sample(context.Context, SampleRequest, func(SampleObservation) error) (SampleSummary, error)
@@ -145,6 +147,9 @@ func (d *Daemon) loseSession(generation uint64, err error) {
 	}
 	session := d.session
 	d.session = nil
+	if d.endVideo != nil {
+		d.endVideo(coded("session_lost", "video ended with its RemotePairing session", nil))
+	}
 	d.state = StateLost
 	d.lastErrorCode = "session_lost"
 	d.sessionLosses++
@@ -271,7 +276,7 @@ func (d *Daemon) uninstall(ctx context.Context, bundleIdentifier string) error {
 
 func (d *Daemon) handleConnection(ctx context.Context, connection net.Conn) {
 	defer connection.Close()
-	request, err := readRequest(connection)
+	request, input, err := readRequest(connection)
 	if err != nil {
 		_ = writeOneResponse(connection, errorResponse(err))
 		return
@@ -282,6 +287,8 @@ func (d *Daemon) handleConnection(ctx context.Context, connection net.Conn) {
 	}
 	encoder := &safeEncoder{encoder: jsonEncoder(connection)}
 	switch request.Command {
+	case "video":
+		d.serveVideo(ctx, connection, input, *request.Video)
 	case "sample", "swipe":
 		operationCtx, cancel := context.WithCancel(ctx)
 		defer cancel()

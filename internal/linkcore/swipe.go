@@ -30,6 +30,10 @@ type SwipeReceipt struct {
 	Summary    *SampleSummary      `json:"summary,omitempty"`
 }
 
+func validPoint(p []float64) bool {
+	return len(p) == 2 && p[0] >= 0 && p[0] <= 1 && p[1] >= 0 && p[1] <= 1
+}
+
 func validateSwipe(r *SwipeRequest) error {
 	if r == nil {
 		return coded("swipe_request_invalid", "missing swipe request", nil)
@@ -40,10 +44,7 @@ func validateSwipe(r *SwipeRequest) error {
 		}
 		return nil
 	}
-	valid := func(p []float64) bool {
-		return len(p) == 2 && p[0] >= 0 && p[0] <= 1 && p[1] >= 0 && p[1] <= 1
-	}
-	if !valid(r.From) || !valid(r.To) || touchPoint(r.From) == touchPoint(r.To) || r.DurationMS < 50 || r.DurationMS > 10000 {
+	if !validPoint(r.From) || !validPoint(r.To) || touchPoint(r.From) == touchPoint(r.To) || r.DurationMS < 50 || r.DurationMS > 10000 {
 		return coded("swipe_request_invalid", "use distinct normalized points and a duration of 50 to 10000 milliseconds", nil)
 	}
 	if r.Metric == "process" {
@@ -187,6 +188,22 @@ func touchServiceContext(parent context.Context, timeout time.Duration) (context
 	}
 }
 
+func openTouchscreen(ctx context.Context, device ios.DeviceEntry) (*xpc.Connection, uint64, error) {
+	if device.Rsd.GetPort(touchService) == 0 {
+		return nil, 0, coded("swipe_service_unavailable", "Universal HID is not advertised by this device", nil)
+	}
+	conn, err := ios.ConnectToXpcServiceTunnelIfaceContext(ctx, device, touchService)
+	if err != nil {
+		return nil, 0, coded("swipe_service_unavailable", "could not open Universal HID on the paired tunnel", err)
+	}
+	handle, err := discoverTouchscreen(conn)
+	if err != nil {
+		_ = conn.Close()
+		return nil, 0, err
+	}
+	return conn, handle, nil
+}
+
 func (s *Session) Swipe(ctx context.Context, r SwipeRequest) (receipt SwipeReceipt, err error) {
 	if err := validateSwipe(&r); err != nil {
 		return receipt, err
@@ -199,19 +216,15 @@ func (s *Session) Swipe(ctx context.Context, r SwipeRequest) (receipt SwipeRecei
 	if err != nil {
 		return receipt, err
 	}
-	if device.Rsd.GetPort(touchService) == 0 {
-		return receipt, coded("swipe_service_unavailable", "Universal HID is not advertised by this device", nil)
-	}
-	conn, err := ios.ConnectToXpcServiceTunnelIfaceContext(service, device, touchService)
+	conn, handle, err := openTouchscreen(service, device)
 	if err != nil {
-		return receipt, coded("swipe_service_unavailable", "could not open Universal HID on the paired tunnel", err)
+		return receipt, err
 	}
 	defer conn.Close()
-	handle, err := discoverTouchscreen(conn)
 	if !stopDiscovery() || ctx.Err() != nil {
 		return receipt, coded("swipe_discovery_failed", "touchscreen discovery interrupted", service.Err())
 	}
-	if err != nil || r.Check {
+	if r.Check {
 		return receipt, err
 	}
 	move := func() error { return drag(ctx, conn, handle, r, &receipt) }

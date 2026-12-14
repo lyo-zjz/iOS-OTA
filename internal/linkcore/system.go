@@ -12,8 +12,8 @@ import (
 	"strings"
 )
 
-const ModuleVersion = "1.7.1"
-const PinnedLinkCoreCommit = "3ebc297691a9e364772aef027744ebc0c49421a5"
+const ModuleVersion = "1.8.0"
+const PinnedLinkCoreCommit = "ce32daee2115b3d25eebb1f23cfa892df0e82503"
 
 type DoctorReport struct {
 	MacOS                bool   `json:"macos"`

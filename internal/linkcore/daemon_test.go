@@ -14,6 +14,7 @@ import (
 )
 
 type fakeSession struct {
+	video        func(context.Context, VideoRequest, <-chan SwipeRequest, func(Response) error) (VideoStats, error)
 	swipe        func(context.Context, SwipeRequest) (SwipeReceipt, error)
 	sample       func(context.Context, SampleRequest, func(SampleObservation) error) (SampleSummary, error)
 	runTests     func(context.Context, TestRunRequest, io.Writer, string) ([]testmanagerd.TestSuite, error)
@@ -35,6 +36,10 @@ func (s *fakeSession) RunTests(ctx context.Context, request TestRunRequest, log 
 		return s.runTests(ctx, request, log, attachments)
 	}
 	return nil, nil
+}
+
+func (s *fakeSession) Video(ctx context.Context, request VideoRequest, input <-chan SwipeRequest, emit func(Response) error) (VideoStats, error) {
+	return s.video(ctx, request, input, emit)
 }
 
 func (s *fakeSession) Swipe(ctx context.Context, request SwipeRequest) (SwipeReceipt, error) {

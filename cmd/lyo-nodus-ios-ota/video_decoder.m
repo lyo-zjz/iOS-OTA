@@ -1,0 +1,144 @@
+#import "video.h"
+#import <Foundation/Foundation.h>
+#import <VideoToolbox/VideoToolbox.h>
+#import <ImageIO/ImageIO.h>
+
+struct VideoDecoder {
+    CMVideoFormatDescriptionRef format;
+    VTDecompressionSessionRef session;
+    CVImageBufferRef image;
+    OSStatus status;
+};
+
+static void received(void *context, void *ref, OSStatus status, VTDecodeInfoFlags flags,
+                     CVImageBufferRef image, CMTime pts, CMTime duration) {
+    VideoDecoder *decoder = context;
+    decoder->status = status;
+    if (!status && image) {
+        CVBufferRelease(decoder->image);
+        decoder->image = CVBufferRetain(image);
+    }
+}
+
+static void resetDecoder(VideoDecoder *decoder) {
+    if (decoder->session) {
+        VTDecompressionSessionInvalidate(decoder->session);
+        CFRelease(decoder->session);
+        decoder->session = NULL;
+    }
+    if (decoder->format) {
+        CFRelease(decoder->format);
+        decoder->format = NULL;
+    }
+}
+
+VideoDecoder *video_decoder_create(void) {
+    return calloc(1, sizeof(VideoDecoder));
+}
+
+static OSStatus configureDecoder(VideoDecoder *d, bool hevc,
+                                 const uint8_t **parameters, size_t *sizes) {
+    CMVideoFormatDescriptionRef format = NULL;
+    OSStatus status = hevc ?
+        CMVideoFormatDescriptionCreateFromHEVCParameterSets(NULL, 3, parameters, sizes, 4, NULL, &format) :
+        CMVideoFormatDescriptionCreateFromH264ParameterSets(NULL, 2, parameters, sizes, 4, &format);
+    if (status) return status;
+    CMVideoDimensions dims = CMVideoFormatDescriptionGetDimensions(format);
+    if (dims.width <= 0 || dims.height <= 0 || (int64_t)dims.width * dims.height > (16 << 20)) {
+        CFRelease(format);
+        return paramErr;
+    }
+    if (d->session && CMFormatDescriptionEqual(d->format,format)) {
+        CFRelease(format);
+        return noErr;
+    }
+    resetDecoder(d);
+    d->format = format;
+    VTDecompressionOutputCallbackRecord output = { received, d };
+    NSDictionary *attributes = @{ (id)kCVPixelBufferIOSurfacePropertiesKey: @{} };
+    status = VTDecompressionSessionCreate(NULL, format, NULL, (CFDictionaryRef)attributes,
+                                          &output, &d->session);
+    if (!status) VTSessionSetProperty(d->session, kVTDecompressionPropertyKey_RealTime, kCFBooleanTrue);
+    return status;
+}
+
+// The Go buffer is borrowed only during this synchronous decode. No
+// asynchronous decode or temporal reordering is requested from VideoToolbox.
+int video_decode(VideoDecoder *d, const uint8_t *p, size_t size, int hevc, int *width, int *height) {
+    @autoreleasepool {
+        const uint8_t *parameters[3] = {0};
+        size_t lengths[3] = {0};
+        for (size_t offset = 0; offset < size;) {
+            if (size - offset < 4) return paramErr;
+            uint32_t len = OSReadBigInt32(p,offset);
+            offset += 4;
+            if (len < (hevc ? 2 : 1) || len > size - offset) return paramErr;
+            int index = hevc ? ((p[offset] >> 1) & 63) - 32 : (p[offset] & 31) - 7;
+            if (index >= 0 && index < (hevc ? 3 : 2)) {
+                parameters[index] = p + offset;
+                lengths[index] = len;
+            }
+            offset += len;
+        }
+        if (parameters[0] && parameters[1] && (!hevc || parameters[2])) {
+            OSStatus status = configureDecoder(d,hevc,parameters,lengths);
+            if (status) return status;
+        }
+        if (!d->session) return kVTVideoDecoderBadDataErr;
+        // A block with owned storage also permits internal decoder retention.
+        CMBlockBufferRef block = NULL;
+        OSStatus status = CMBlockBufferCreateWithMemoryBlock(NULL, NULL, size, NULL, NULL,
+                                                            0, size, 0, &block);
+        if (status) return status;
+        status = CMBlockBufferReplaceDataBytes(p,block,0,size);
+        CMSampleBufferRef sample = NULL;
+        if (!status) status = CMSampleBufferCreateReady(NULL, block, d->format, 1, 0, NULL, 1, &size, &sample);
+        CFRelease(block);
+        if (status) return status;
+        d->status = kVTVideoDecoderBadDataErr;
+        status = VTDecompressionSessionDecodeFrame(d->session, sample, 0, NULL, NULL);
+        CFRelease(sample);
+        if (status || d->status) return status ?: d->status;
+        *width = (int)CVPixelBufferGetWidth(d->image);
+        *height = (int)CVPixelBufferGetHeight(d->image);
+        return 0;
+    }
+}
+
+void *video_image_copy(VideoDecoder *d) {
+    return CVBufferRetain(d->image);
+}
+
+void video_image_release(void *image) {
+    CVBufferRelease(image);
+}
+
+void video_decoder_destroy(VideoDecoder *d) {
+    resetDecoder(d);
+    CVBufferRelease(d->image);
+    free(d);
+}
+
+void *video_png(void *buffer, const uint8_t **bytes, size_t *length) {
+    @autoreleasepool {
+        CGImageRef image = NULL;
+        if (!buffer || VTCreateCGImageFromCVPixelBuffer(buffer, NULL, &image)) return NULL;
+        CFMutableDataRef data = CFDataCreateMutable(NULL, 0);
+        CGImageDestinationRef dest = CGImageDestinationCreateWithData(data, CFSTR("public.png"), 1, NULL);
+        if (dest) CGImageDestinationAddImage(dest, image, NULL);
+        bool ok = dest && CGImageDestinationFinalize(dest);
+        if (dest) CFRelease(dest);
+        CGImageRelease(image);
+        if (!ok) {
+            CFRelease(data);
+            return NULL;
+        }
+        *bytes = CFDataGetBytePtr(data);
+        *length = CFDataGetLength(data);
+        return data;
+    }
+}
+
+void video_png_release(void *data) {
+    CFRelease(data);
+}

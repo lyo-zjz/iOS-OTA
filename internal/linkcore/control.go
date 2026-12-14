@@ -14,6 +14,7 @@ import (
 )
 
 type Request struct {
+	Video            *VideoRequest   `json:"video,omitempty"`
 	Swipe            *SwipeRequest   `json:"swipe,omitempty"`
 	Sample           *SampleRequest  `json:"sample,omitempty"`
 	TestRun          *TestRunRequest `json:"test_run,omitempty"`
@@ -23,6 +24,9 @@ type Request struct {
 }
 
 type Response struct {
+	Frame       *VideoFrame        `json:"frame,omitempty"`
+	FrameData   []byte             `json:"-"`
+	Video       *VideoStats        `json:"video,omitempty"`
 	Swipe       *SwipeReceipt      `json:"swipe,omitempty"`
 	Observation *SampleObservation `json:"observation,omitempty"`
 	Summary     *SampleSummary     `json:"summary,omitempty"`
@@ -111,16 +115,16 @@ func prepareUnixListener(socketPath string) (net.Listener, error) {
 	return listener, nil
 }
 
-func readRequest(connection net.Conn) (Request, error) {
+func readRequest(connection net.Conn) (Request, io.Reader, error) {
 	_ = connection.SetReadDeadline(time.Now().Add(5 * time.Second))
 	decoder := json.NewDecoder(io.LimitReader(connection, 1<<20))
 	decoder.DisallowUnknownFields()
 	var request Request
 	if err := decoder.Decode(&request); err != nil {
-		return Request{}, coded("control_request_invalid", "could not decode control request", err)
+		return Request{}, nil, coded("control_request_invalid", "could not decode control request", err)
 	}
 	_ = connection.SetReadDeadline(time.Time{})
-	return request, nil
+	return request, io.MultiReader(decoder.Buffered(), connection), nil
 }
 
 func Call(ctx context.Context, profilePath string, request Request, onResponse func(Response)) error {
@@ -223,6 +227,15 @@ func writeOneResponse(writer io.Writer, response Response) error {
 }
 
 func validateCommand(request Request) error {
+	if request.Command == "video" {
+		if request.AppPath != "" || request.BundleIdentifier != "" || request.TestRun != nil || request.Sample != nil || request.Swipe != nil {
+			return coded("control_request_invalid", "video accepts only a video request", nil)
+		}
+		return validateVideo(request.Video)
+	}
+	if request.Video != nil {
+		return coded("control_request_invalid", "video options require video", nil)
+	}
 	if request.Command == "swipe" {
 		if request.AppPath != "" || request.BundleIdentifier != "" || request.TestRun != nil || request.Sample != nil {
 			return coded("control_request_invalid", "swipe accepts only a swipe request", nil)

@@ -1,0 +1,19 @@
+#pragma once
+#include <stdint.h>
+#include <stddef.h>
+
+typedef struct VideoDecoder VideoDecoder;
+VideoDecoder *video_decoder_create(void);
+int video_decode(VideoDecoder *, const uint8_t *, size_t, int hevc, int *width, int *height);
+void video_decoder_destroy(VideoDecoder *);
+void *video_image_copy(VideoDecoder *);
+void video_image_release(void *);
+void *video_png(void *, const uint8_t **, size_t *);
+void video_png_release(void *);
+
+void *video_preview_create(uintptr_t);
+void video_preview_present(void *, void *);
+void video_preview_run(void *);
+void video_preview_finish(void *);
+void video_preview_destroy(void *);
+extern void videoGesture(uintptr_t, double, double, double, double, int);

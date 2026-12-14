@@ -1,0 +1,259 @@
+package linkcore
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"testing"
+	"time"
+
+	"github.com/pion/rtcp"
+	"github.com/pion/rtp"
+)
+
+func TestVideoRequestScope(t *testing.T) {
+	for _, r := range []Request{
+		{Command: "video"}, {Command: "video", Video: &VideoRequest{Seconds: 1801}},
+		{Command: "video", Video: &VideoRequest{Check: true, Interactive: true}},
+		{Command: "video", Video: &VideoRequest{Check: true, Seconds: 1}},
+		{Command: "video", Video: &VideoRequest{Seconds: 60}, Swipe: &SwipeRequest{Check: true}},
+		{Command: "screenshot", Video: &VideoRequest{Check: true}},
+		{Command: "video", Video: &VideoRequest{Seconds: 60}, BundleIdentifier: "app.test"},
+	} {
+		if validateCommand(r) == nil {
+			t.Fatalf("accepted %#v", r)
+		}
+	}
+	for _, r := range []VideoRequest{{Check: true}, {Seconds: 1}, {Interactive: true, Seconds: 1800}} {
+		if err := validateCommand(Request{Command: "video", Video: &r}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tap, err := (VideoAction{Action: "tap", Point: []float64{0, 1}}).gesture()
+	if err != nil || tap.DurationMS != 65 || touchPoint(tap.From) != touchPoint(tap.To) {
+		t.Fatal(tap, err)
+	}
+}
+
+func TestVideoRTP(t *testing.T) {
+	ip := net.ParseIP("fd82::2")
+	cfg := map[string]any{"SourcePort": 5555, "LocalSSRC": uint64(777), "RemoteSSRC": uint64(919), "RxPayloadType": 100}
+	for _, field := range []string{"SourcePort", "LocalSSRC", "RemoteSSRC", "RxPayloadType"} {
+		prev := cfg[field]
+		cfg[field] = 0
+		if _, err := negotiatedTrack(ip, cfg); err == nil {
+			t.Fatal("missing", field)
+		}
+		cfg[field] = prev
+	}
+	tr, err := negotiatedTrack(ip, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent [][]byte
+	r := videoReceiver{videoTrack: tr, write: func(b []byte, dst net.Addr) (int, error) {
+		if dst.String() != tr.addr.String() {
+			t.Fatalf("foreign feedback destination %s", dst)
+		}
+		sent = append(sent, bytes.Clone(b))
+		return len(b), nil
+	}}
+	now := time.Now()
+	peer := tr.addr
+	send := func(seq uint16, ts uint32, last bool, payload ...byte) []byte {
+		t.Helper()
+		packet := rtp.Packet{Header: rtp.Header{Version: 2, PayloadType: 100, SequenceNumber: seq, Timestamp: ts, SSRC: 777, Marker: last}, Payload: payload}
+		raw, err := packet.Marshal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, b, err := r.feed(raw, peer, now)
+		clear(raw)
+		if err != nil || f != nil && (f.ReceivedAt != now.UTC() || f.Timestamp != ts || f.Bytes != len(b)) {
+			t.Fatal(f, err)
+		}
+		return b
+	}
+	peer = &net.UDPAddr{IP: net.ParseIP("fd82::3"), Port: 5555}
+	send(1, 9, true, 0x65, 1)
+	if r.stats.MediaBytes != 0 || len(sent) != 0 {
+		t.Fatal("accepted foreign media")
+	}
+	peer = tr.addr
+	send(65535, 100, false, 0x7c, 0x85, 0x01, 0x02)
+	got := send(0, 100, true, 0x7c, 0x45, 0x03)
+	if !bytes.Equal(got, []byte{0, 0, 0, 4, 0x65, 1, 2, 3}) || r.highest != 65536 || len(sent) != 1 || binary.BigEndian.Uint32(sent[0][12:]) != 100 {
+		t.Fatal(got, r.highest, sent)
+	}
+	if b := send(0, 100, true, 0x65, 1); b != nil || len(sent) != 1 {
+		t.Fatal("duplicate packet")
+	}
+	send(1, 200, false, 0x7c, 0x81, 0x10)
+	if b := send(3, 200, true, 0x7c, 0x41, 0x30); b != nil || r.stats.Lost != 1 || len(sent) != 3 || sent[2][1] != 206 {
+		t.Fatal("damaged frame", b, sent)
+	}
+	if b := send(4, 300, true, 0x41, 1); b != nil {
+		t.Fatal("delta before recovery")
+	}
+	if b := send(5, 400, true, 0x65, 2); b == nil || r.stats.Frames != 2 || r.stats.Skipped != 2 {
+		t.Fatal("missing IDR", r.stats)
+	}
+	if err := r.report(); err != nil {
+		t.Fatal(err)
+	}
+	reports, err := rtcp.Unmarshal(sent[len(sent)-1])
+	if err != nil || len(reports) != 2 {
+		t.Fatal(reports, err)
+	}
+	rr := reports[0].(*rtcp.ReceiverReport)
+	if rr.SSRC != 919 || rr.Reports[0].LastSequenceNumber != 65541 || rr.Reports[0].TotalLost != 1 {
+		t.Fatal(rr)
+	}
+	cfg["RxPayloadType"] = 123
+	h, err := negotiatedTrack(ip, cfg)
+	if err != nil || h.codec != "hevc" {
+		t.Fatal(h, err)
+	}
+	au, key := packAccessUnit(h.codec, [][]byte{{38, 1, 5, 4, 240, 10, 192, 0, 0, 3, 0, 0, 4, 236, 10, 176, 3}})
+	if !key || !bytes.Equal(au, []byte{0, 0, 0, 3, 38, 1, 5}) {
+		t.Fatal(au, key)
+	}
+}
+
+func TestVideoClientRejectsInvalidFraming(t *testing.T) {
+	valid := Response{Event: "video_access_unit", OK: true, Generation: 5, Frame: &VideoFrame{Sequence: 1, ReceivedAt: time.Now(), Codec: "h264", Bytes: 4}}
+	for _, n := range []int{-1, 0, 4, maxVideoBytes + 1} {
+		valid.Frame.Bytes = n
+		for _, tail := range []string{"", "123"} {
+			var buf bytes.Buffer
+			if err := json.NewEncoder(&buf).Encode(valid); err != nil {
+				t.Fatal(err)
+			}
+			buf.WriteString(tail)
+			if err := readVideo(bufio.NewReader(&buf), func(Response) error { t.Fatal("accepted invalid frame"); return nil }); err == nil {
+				t.Fatal("no error")
+			}
+		}
+	}
+}
+
+func TestVideoLeaseAndCancellation(t *testing.T) {
+	for _, mode := range []string{"stop", "disconnect", "loss", "invalid", "busy", "view-only", "double"} {
+		t.Run(mode, func(t *testing.T) {
+			d := testDaemon(t)
+			server, client := net.Pipe()
+			defer client.Close()
+			_ = client.SetDeadline(time.Now().Add(3 * time.Second))
+			data := []byte{0, 10, 123, 0, 1, 255}
+			received := make(chan SwipeRequest, 1)
+			s := &fakeSession{video: func(ctx context.Context, r VideoRequest, in <-chan SwipeRequest, emit func(Response) error) (VideoStats, error) {
+				stats := VideoStats{Frames: 1}
+				if err := emit(Response{OK: true, Event: "video_access_unit", FrameData: data, Frame: &VideoFrame{Sequence: 1, Codec: "hevc", Bytes: len(data), ReceivedAt: time.Now()}}); err != nil {
+					return stats, err
+				}
+				select {
+				case <-ctx.Done():
+					return stats, nil
+				case req := <-in:
+					received <- req
+					if mode != "double" {
+						if err := emit(Response{OK: true, Event: "video_gesture", Swipe: &SwipeReceipt{Reports: 2}}); err != nil {
+							return stats, err
+						}
+					}
+					<-ctx.Done()
+					return stats, nil
+				}
+			}}
+			d.session = s
+			d.generation = 9
+			if mode == "busy" {
+				d.operationMu.Lock()
+				defer d.operationMu.Unlock()
+			}
+			done := make(chan struct{})
+			go func() { defer close(done); d.handleConnection(t.Context(), server) }()
+			enc := json.NewEncoder(client)
+			if err := enc.Encode(Request{Command: "video", Video: &VideoRequest{Interactive: mode != "view-only", Seconds: 1}}); err != nil {
+				t.Fatal(err)
+			}
+			var final Response
+			err := readVideo(bufio.NewReader(client), func(r Response) error {
+				if r.Final {
+					final = r
+					return nil
+				}
+				if r.Generation != 9 {
+					return errors.New("changed generation")
+				}
+				if r.Swipe != nil {
+					if r.Swipe.Reports != 2 {
+						return errors.New("missing gesture")
+					}
+					return enc.Encode(VideoAction{Action: "stop"})
+				}
+				if !bytes.Equal(r.FrameData, data) {
+					return errors.New("wrong media body")
+				}
+				switch mode {
+				case "loss":
+					d.loseSession(9, io.EOF)
+					return nil
+				case "disconnect":
+					return client.Close()
+				case "invalid":
+					return enc.Encode(map[string]any{"action": "frame", "output": "remote.png"})
+				}
+				a := VideoAction{Action: "tap", Point: []float64{0.3, 0.1}}
+				if err := enc.Encode(a); err != nil {
+					return err
+				}
+				if mode == "double" {
+					return enc.Encode(a)
+				}
+				return nil
+			})
+			select {
+			case <-done:
+			case <-time.After(3 * time.Second):
+				t.Fatal("lease stuck")
+			}
+			switch mode {
+			case "stop":
+				if err != nil || !final.OK || len(received) != 1 || final.Video == nil || final.Video.Frames != 1 {
+					t.Fatal(err, final)
+				}
+			case "busy":
+				if errorCode(err) != "session_busy" {
+					t.Fatal(err)
+				}
+			case "disconnect":
+				if err == nil {
+					t.Fatal("disconnect accepted")
+				}
+			case "loss":
+				if errorCode(err) != "session_lost" || s.closed.Load() != 1 {
+					t.Fatal(err)
+				}
+			default:
+				if errorCode(err) != "video_input_invalid" || mode != "double" && len(received) != 0 {
+					t.Fatal(mode, err)
+				}
+			}
+			if mode != "busy" {
+				if !d.operationMu.TryLock() {
+					t.Fatal("lease not retired")
+				}
+				d.operationMu.Unlock()
+			}
+			if mode != "loss" && (d.currentSession() != s || s.closed.Load() != 0) {
+				t.Fatal("tunnel changed")
+			}
+		})
+	}
+}

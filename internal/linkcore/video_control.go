@@ -1,0 +1,256 @@
+package linkcore
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+type VideoRequest struct {
+	Check       bool `json:"check,omitempty"`
+	Interactive bool `json:"interactive,omitempty"`
+	Seconds     int  `json:"seconds,omitempty"`
+}
+
+func validateVideo(r *VideoRequest) error {
+	if r == nil || r.Check && (r.Interactive || r.Seconds != 0) ||
+		!r.Check && (r.Seconds < 1 || r.Seconds > 1800) {
+		return coded("video_request_invalid", "use a service check or a duration of 1 to 1800 seconds", nil)
+	}
+	return nil
+}
+
+// No path, HID device identifier or arbitrary service payload crosses this boundary.
+type VideoAction struct {
+	Action     string    `json:"action"`
+	Point      []float64 `json:"point,omitempty"`
+	From       []float64 `json:"from,omitempty"`
+	To         []float64 `json:"to,omitempty"`
+	DurationMS int       `json:"duration_ms,omitempty"`
+}
+
+func (a VideoAction) Validate() error {
+	_, err := a.gesture()
+	return err
+}
+
+func (a VideoAction) gesture() (SwipeRequest, error) {
+	switch a.Action {
+	case "stop":
+		if a.Point == nil && a.From == nil && a.To == nil && a.DurationMS == 0 {
+			return SwipeRequest{}, nil
+		}
+	case "tap":
+		if validPoint(a.Point) && a.From == nil && a.To == nil && a.DurationMS == 0 {
+			return SwipeRequest{From: a.Point, To: a.Point, DurationMS: 65}, nil
+		}
+	case "swipe":
+		if a.Point == nil {
+			r := SwipeRequest{From: a.From, To: a.To, DurationMS: a.DurationMS}
+			return r, validateSwipe(&r)
+		}
+	}
+	return SwipeRequest{}, coded("video_input_invalid", "expected one normalized tap, swipe or stop", nil)
+}
+
+var errEndVideo = errors.New("client ended video")
+
+func (d *Daemon) serveVideo(parent context.Context, c net.Conn, in io.Reader, r VideoRequest) {
+	if !d.operationMu.TryLock() {
+		_ = writeOneResponse(c, errorResponse(coded("session_busy", "another operation owns the device session", nil)))
+		return
+	}
+	defer d.operationMu.Unlock()
+	ctx, end := context.WithCancelCause(parent)
+	defer end(nil)
+	d.mu.Lock()
+	session, generation := d.session, d.generation
+	if session != nil {
+		d.endVideo = end
+	}
+	d.mu.Unlock()
+	if session == nil {
+		_ = writeOneResponse(c, errorResponse(coded("session_not_active", "no active RemotePairing session", nil)))
+		return
+	}
+	defer func() { d.mu.Lock(); d.endVideo = nil; d.mu.Unlock() }()
+	// A slow or disconnected client cannot hold the device indefinitely.
+	var lock sync.Mutex
+	var ready, busy atomic.Bool
+	send := func(resp Response) error {
+		lock.Lock()
+		defer lock.Unlock()
+		resp.Generation = generation
+		_ = c.SetWriteDeadline(time.Now().Add(2 * time.Second))
+		if resp.Event == "video_gesture" {
+			busy.Store(false)
+		}
+		if resp.Frame != nil {
+			ready.Store(true)
+		}
+		if err := writeOneResponse(c, resp); err != nil {
+			return err
+		}
+		if resp.Frame != nil {
+			_, err := c.Write(resp.FrameData)
+			return err
+		}
+		return nil
+	}
+	input := make(chan SwipeRequest, 1)
+	go func() {
+		lines := bufio.NewScanner(in)
+		lines.Buffer(make([]byte, 2048), 2048)
+		for lines.Scan() {
+			line := bytes.TrimSpace(lines.Bytes())
+			if len(line) == 0 {
+				continue
+			}
+			var action VideoAction
+			decoder := json.NewDecoder(bytes.NewReader(line))
+			decoder.DisallowUnknownFields()
+			if bytes.Contains(line, []byte("null")) || decoder.Decode(&action) != nil || decoder.Decode(new(any)) != io.EOF {
+				end(coded("video_input_invalid", "malformed video input", nil))
+				return
+			}
+			req, err := action.gesture()
+			if err != nil {
+				end(err)
+				return
+			}
+			if action.Action == "stop" {
+				end(errEndVideo)
+				return
+			}
+			if !r.Interactive || !ready.Load() || !busy.CompareAndSwap(false, true) {
+				end(coded("video_input_invalid", "wait for interactive video and the previous gesture receipt", nil))
+				return
+			}
+			select {
+			case input <- req:
+			case <-ctx.Done():
+				return
+			}
+		}
+		if err := lines.Err(); err != nil {
+			end(coded("video_input_invalid", "video input ended unexpectedly", err))
+			return
+		}
+		end(errEndVideo)
+	}()
+	stats, err := session.Video(ctx, r, input, send)
+	cause := context.Cause(ctx)
+	if cause != nil && !errors.Is(cause, errEndVideo) {
+		err = cause
+	}
+	if d.currentSession() != session || d.Snapshot().Generation != generation {
+		err = coded("session_lost", "video ended with its RemotePairing session", nil)
+	}
+	result := Response{OK: true, Final: true, Event: "video_finished"}
+	if r.Check {
+		result.Event = "video_available"
+	}
+	if err != nil {
+		result = errorResponse(err)
+	}
+	if !r.Check {
+		result.Video = &stats
+	}
+	_ = send(result)
+}
+
+// CallVideo reads one newline-delimited header followed, for a frame only,
+// by the exact number of encoded bytes. Never put media into JSON logs.
+func CallVideo(ctx context.Context, profile string, request VideoRequest, actions <-chan VideoAction, consume func(Response) error) error {
+	if err := validateVideo(&request); err != nil {
+		return err
+	}
+	path, err := SocketPath(profile)
+	if err != nil {
+		return err
+	}
+	c, err := (&net.Dialer{}).DialContext(ctx, "unix", path)
+	if err != nil {
+		return coded("ios_ota_not_running", "iOS OTA does not answer on the profile control socket", err)
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(time.Duration(request.Seconds+35) * time.Second))
+	if err := json.NewEncoder(c).Encode(Request{Command: "video", Video: &request}); err != nil {
+		return coded("control_request_failed", "could not send video request", err)
+	}
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		for {
+			var a VideoAction
+			select {
+			case <-done:
+				return
+			case <-ctx.Done():
+				a.Action = "stop"
+			case action, ok := <-actions:
+				a = action
+				if !ok {
+					a.Action = "stop"
+				}
+			}
+			if err := json.NewEncoder(c).Encode(a); err != nil {
+				_ = c.Close()
+				return
+			}
+			if a.Action == "stop" {
+				_ = c.SetReadDeadline(time.Now().Add(6 * time.Second))
+				return
+			}
+		}
+	}()
+	return readVideo(bufio.NewReaderSize(c, 16384), consume)
+}
+
+func readVideo(in *bufio.Reader, consume func(Response) error) error {
+	var seq uint64
+	var generation uint64
+	var data []byte
+	for {
+		line, err := in.ReadSlice('\n')
+		var response Response
+		if err != nil || json.Unmarshal(line, &response) != nil {
+			return coded("control_response_failed", "video ended before a complete report", err)
+		}
+		if generation != 0 && generation != response.Generation {
+			return coded("session_lost", "video generation changed", nil)
+		}
+		generation = response.Generation
+		if frame := response.Frame; frame != nil {
+			if response.Final || !response.OK || response.Event != "video_access_unit" || frame.Bytes <= 0 || frame.Bytes > maxVideoBytes || frame.Sequence != seq+1 || frame.ReceivedAt.IsZero() || frame.Codec != "h264" && frame.Codec != "hevc" {
+				return coded("control_response_failed", "invalid video header", nil)
+			}
+			seq = frame.Sequence
+			if cap(data) < frame.Bytes {
+				data = make([]byte, frame.Bytes)
+			}
+			response.FrameData = data[:frame.Bytes]
+			if _, err := io.ReadFull(in, response.FrameData); err != nil {
+				return coded("control_response_failed", "truncated video frame", err)
+			}
+		} else if response.Event == "video_access_unit" {
+			return coded("control_response_failed", "missing video header", nil)
+		}
+		if err := consume(response); err != nil {
+			return err
+		}
+		if response.Final {
+			if !response.OK {
+				return coded(response.ErrorCode, response.Error, nil)
+			}
+			return nil
+		}
+	}
+}

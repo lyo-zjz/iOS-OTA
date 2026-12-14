@@ -1,0 +1,238 @@
+package linkcore
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"net"
+	"time"
+
+	"github.com/bluenviron/gortsplib/v5/pkg/format/rtph264"
+	"github.com/bluenviron/gortsplib/v5/pkg/format/rtph265"
+	"github.com/pion/rtcp"
+	"github.com/pion/rtp"
+)
+
+const maxVideoBytes = 16 << 20
+
+type VideoFrame struct {
+	Sequence   uint64    `json:"sequence"`
+	ReceivedAt time.Time `json:"received_at"`
+	Timestamp  uint32    `json:"rtp_timestamp"`
+	Codec      string    `json:"codec"`
+	Bytes      int       `json:"bytes"`
+	Key        bool      `json:"key,omitempty"`
+}
+
+type VideoStats struct {
+	ElapsedMS     int64  `json:"elapsed_ms"`
+	MediaBytes    uint64 `json:"media_bytes"`
+	FeedbackBytes uint64 `json:"feedback_bytes"`
+	Packets       uint64 `json:"packets"`
+	Frames        uint64 `json:"frames"`
+	Lost          uint64 `json:"lost_packets"`
+	Skipped       uint64 `json:"skipped_frames"`
+}
+
+type videoTrack struct {
+	addr          *net.UDPAddr
+	local, remote uint32
+	payload       uint8
+	codec         string
+}
+
+func negotiatedTrack(ip net.IP, cfg map[string]any) (videoTrack, error) {
+	port, _ := sampleInteger(cfg["SourcePort"])
+	remote, _ := sampleInteger(cfg["LocalSSRC"])
+	local, _ := sampleInteger(cfg["RemoteSSRC"])
+	pt, _ := sampleInteger(cfg["RxPayloadType"])
+	var codec string
+	// These are the two codec banks in Link Core's video offer.
+	switch pt {
+	case 100:
+		codec = "h264"
+	case 123:
+		codec = "hevc"
+	default:
+		return videoTrack{}, coded("video_codec_unavailable", "DisplayService did not select an offered video codec", nil)
+	}
+	if ip.To16() == nil || ip.To4() != nil || port == 0 || port > 65535 || local == 0 || local > 0xffffffff || remote == 0 || remote > 0xffffffff {
+		return videoTrack{}, coded("video_negotiation_failed", "incomplete video transport parameters", nil)
+	}
+	return videoTrack{&net.UDPAddr{IP: ip, Port: int(port)}, uint32(local), uint32(remote), uint8(pt), codec}, nil
+}
+
+type depacketizer interface {
+	Decode(*rtp.Packet) ([][]byte, error)
+}
+
+type videoReceiver struct {
+	videoTrack
+	stats                     VideoStats
+	decoder                   depacketizer
+	started, lastPLI          time.Time
+	highest                   uint32
+	timestamp                 uint32
+	partial, discard, needKey bool
+	write                     func([]byte, net.Addr) (int, error)
+}
+
+func (r *videoReceiver) reset() {
+	if r.codec == "hevc" {
+		d := &rtph265.Decoder{}
+		_ = d.Init()
+		r.decoder = d
+	} else {
+		d := &rtph264.Decoder{PacketizationMode: 1}
+		_ = d.Init()
+		r.decoder = d
+	}
+	r.needKey = true
+}
+
+func (r *videoReceiver) feedback(b []byte) error {
+	n, err := r.write(b, r.addr)
+	r.stats.FeedbackBytes += uint64(n)
+	if err != nil || n != len(b) {
+		return coded("video_feedback_failed", "could not send video feedback on the tunnel", err)
+	}
+	return nil
+}
+
+func (r *videoReceiver) report() error {
+	b, err := rtcp.Marshal([]rtcp.Packet{
+		&rtcp.ReceiverReport{SSRC: r.local, Reports: []rtcp.ReceptionReport{{
+			SSRC: r.remote, LastSequenceNumber: r.highest, TotalLost: uint32(min(r.stats.Lost, 0x7fffff)),
+		}}},
+		rtcp.NewCNAMESourceDescription(r.local, "video"),
+	})
+	if err != nil {
+		return err
+	}
+	return r.feedback(b)
+}
+
+func (r *videoReceiver) requestKey(now time.Time) error {
+	if now.Sub(r.lastPLI) < 500*time.Millisecond {
+		return nil
+	}
+	r.lastPLI = now
+	b, err := (&rtcp.PictureLossIndication{SenderSSRC: r.local, MediaSSRC: r.remote}).Marshal()
+	if err != nil {
+		return err
+	}
+	return r.feedback(b)
+}
+
+// DisplayService paces frames with an RTCP APP receipt for each marker.
+// Acknowledge before decoding or writing to the local client.
+func (r *videoReceiver) acknowledge(ts uint32) error {
+	b := [16]byte{0x80, 204, 0, 3, 0, 0, 0, 0, 0, 0, 0, 5}
+	binary.BigEndian.PutUint32(b[4:], r.local)
+	binary.BigEndian.PutUint32(b[12:], ts)
+	return r.feedback(b[:])
+}
+
+// feed accepts media only from the RSD peer. The RTP decoders can retain
+// fragments until the marker so they must own their payload across reads.
+func (r *videoReceiver) feed(raw []byte, peer net.Addr, now time.Time) (*VideoFrame, []byte, error) {
+	src, ok := peer.(*net.UDPAddr)
+	if !ok || !src.IP.Equal(r.addr.IP) {
+		return nil, nil, nil
+	}
+	r.stats.MediaBytes += uint64(len(raw))
+	var p rtp.Packet
+	if p.Unmarshal(raw) != nil || p.Version != 2 || p.SSRC != r.remote || p.PayloadType != r.payload || len(p.Payload) == 0 {
+		return nil, nil, nil
+	}
+	if r.stats.Packets == 0 {
+		r.highest = uint32(p.SequenceNumber)
+		r.reset()
+	} else {
+		delta := int16(p.SequenceNumber - uint16(r.highest))
+		if delta <= 0 {
+			return nil, nil, nil
+		}
+		r.highest += uint32(delta)
+		if delta > 1 || r.partial && r.timestamp != p.Timestamp {
+			r.stats.Lost += uint64(delta - 1)
+			// Missing data in this picture must never be joined to the next one.
+			r.discard = delta > 1 && (!r.partial || r.timestamp == p.Timestamp)
+			if !r.discard {
+				r.stats.Skipped++
+			}
+			r.reset()
+		}
+	}
+	r.stats.Packets++
+	r.partial = !p.Marker
+	r.timestamp = p.Timestamp
+	if p.Marker {
+		if err := r.acknowledge(p.Timestamp); err != nil {
+			return nil, nil, err
+		}
+	}
+	var units [][]byte
+	var err error
+	if !r.discard {
+		p.Payload = bytes.Clone(p.Payload)
+		units, err = r.decoder.Decode(&p)
+		if !p.Marker && (errors.Is(err, rtph264.ErrMorePacketsNeeded) || errors.Is(err, rtph265.ErrMorePacketsNeeded)) {
+			return nil, nil, nil
+		}
+		if err != nil {
+			r.discard = true
+			r.reset()
+		}
+	}
+	if !p.Marker {
+		return nil, nil, nil
+	}
+	if r.discard {
+		r.discard = false
+		r.stats.Skipped++
+		return nil, nil, r.requestKey(now)
+	}
+	data, key := packAccessUnit(r.codec, units)
+	if len(data) == 0 || r.needKey && !key {
+		r.stats.Skipped++
+		r.needKey = true
+		return nil, nil, r.requestKey(now)
+	}
+	r.needKey = false
+	r.stats.Frames++
+	frame := &VideoFrame{r.stats.Frames, now.UTC(), p.Timestamp, r.codec, len(data), key}
+	return frame, data, nil
+}
+
+// VideoToolbox consumes network-order lengths, not Annex B start codes.
+func packAccessUnit(codec string, units [][]byte) ([]byte, bool) {
+	total, key := 0, false
+	for i, nal := range units {
+		if codec == "hevc" {
+			// DisplayService can append this metadata to the encoded NAL.
+			nal = bytes.TrimSuffix(nal, []byte{4, 240, 10, 192, 0, 0, 3, 0, 0, 4, 236, 10, 176, 3})
+			if len(nal) < 2 {
+				return nil, false
+			}
+			t := (nal[0] >> 1) & 63
+			key = key || t >= 16 && t <= 21
+		} else {
+			if len(nal) == 0 {
+				return nil, false
+			}
+			key = key || nal[0]&31 == 5
+		}
+		units[i] = nal
+		total += 4 + len(nal)
+		if total > maxVideoBytes {
+			return nil, false
+		}
+	}
+	out := make([]byte, 0, total)
+	for _, nal := range units {
+		out = binary.BigEndian.AppendUint32(out, uint32(len(nal)))
+		out = append(out, nal...)
+	}
+	return out, key
+}

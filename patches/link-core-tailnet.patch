@@ -82,32 +82,32 @@ index 0000000..1aa96d4
 +	}
 +}
 diff --git a/ios/connect.go b/ios/connect.go
-index 27fb033..55a6b0a 100755
+index 7ed1511..351affa 100755
 --- a/ios/connect.go
 +++ b/ios/connect.go
 @@ -3,0 +4 @@ import (
 +	"context"
-@@ -127,0 +129,4 @@ func ConnectToShimService(device DeviceEntry, service string) (DeviceConnectionI
+@@ -128,0 +130,4 @@ func ConnectToShimService(device DeviceEntry, service string) (DeviceConnectionI
 +	return ConnectToShimServiceContext(context.Background(), device, service)
 +}
 +
 +func ConnectToShimServiceContext(ctx context.Context, device DeviceEntry, service string) (DeviceConnectionInterface, error) {
-@@ -135 +140 @@ func ConnectToShimService(device DeviceEntry, service string) (DeviceConnectionI
+@@ -136 +141 @@ func ConnectToShimService(device DeviceEntry, service string) (DeviceConnectionI
 -	conn, err := ConnectTUNDevice(device.Address, port, device)
 +	conn, err := ConnectTUNDeviceContext(ctx, device.Address, port, device)
-@@ -140,0 +146 @@ func ConnectToShimService(device DeviceEntry, service string) (DeviceConnectionI
+@@ -141,0 +147 @@ func ConnectToShimService(device DeviceEntry, service string) (DeviceConnectionI
 +		conn.Close()
-@@ -148,0 +155,4 @@ func ConnectToXpcServiceTunnelIface(device DeviceEntry, serviceName string) (*xp
+@@ -149,0 +156,4 @@ func ConnectToXpcServiceTunnelIface(device DeviceEntry, serviceName string) (*xp
 +	return ConnectToXpcServiceTunnelIfaceContext(context.Background(), device, serviceName)
 +}
 +
 +func ConnectToXpcServiceTunnelIfaceContext(ctx context.Context, device DeviceEntry, serviceName string) (*xpc.Connection, error) {
-@@ -157 +167 @@ func ConnectToXpcServiceTunnelIface(device DeviceEntry, serviceName string) (*xp
+@@ -158 +168 @@ func ConnectToXpcServiceTunnelIface(device DeviceEntry, serviceName string) (*xp
 -	conn, err := ConnectTUNDevice(device.Address, port, device)
 +	conn, err := ConnectTUNDeviceContext(ctx, device.Address, port, device)
-@@ -163,0 +174 @@ func ConnectToXpcServiceTunnelIface(device DeviceEntry, serviceName string) (*xp
+@@ -164,0 +175 @@ func ConnectToXpcServiceTunnelIface(device DeviceEntry, serviceName string) (*xp
 +		conn.Close()
-@@ -166 +177,6 @@ func ConnectToXpcServiceTunnelIface(device DeviceEntry, serviceName string) (*xp
+@@ -167 +178,6 @@ func ConnectToXpcServiceTunnelIface(device DeviceEntry, serviceName string) (*xp
 -	return CreateXpcConnection(h)
 +	xpcConn, err := CreateXpcConnection(h)
 +	if err != nil {
@@ -115,12 +115,12 @@ index 27fb033..55a6b0a 100755
 +		return nil, err
 +	}
 +	return xpcConn, nil
-@@ -169,0 +186,4 @@ func ConnectToServiceTunnelIface(device DeviceEntry, serviceName string) (Device
+@@ -170,0 +187,4 @@ func ConnectToServiceTunnelIface(device DeviceEntry, serviceName string) (Device
 +	return ConnectToServiceTunnelIfaceContext(context.Background(), device, serviceName)
 +}
 +
 +func ConnectToServiceTunnelIfaceContext(ctx context.Context, device DeviceEntry, serviceName string) (DeviceConnectionInterface, error) {
-@@ -178 +198 @@ func ConnectToServiceTunnelIface(device DeviceEntry, serviceName string) (Device
+@@ -179 +199 @@ func ConnectToServiceTunnelIface(device DeviceEntry, serviceName string) (Device
 -	conn, err := ConnectTUNDevice(device.Address, port, device)
 +	conn, err := ConnectTUNDeviceContext(ctx, device.Address, port, device)
 diff --git a/ios/connect_context.go b/ios/connect_context.go
@@ -186,6 +186,37 @@ index 0000000..a623606
 +	c.once.Do(func() { err = c.Conn.Close() })
 +	return err
 +}
+diff --git a/ios/display/display.go b/ios/display/display.go
+index 84120e0..b406e83 100644
+--- a/ios/display/display.go
++++ b/ios/display/display.go
+@@ -20 +20 @@ const (
+-	serviceName = "com.apple.coredevice.displayservice"
++	ServiceName = "com.apple.coredevice.displayservice"
+@@ -60 +60,6 @@ func New(device ios.DeviceEntry) (*Service, error) {
+-	conn, err := ios.ConnectToXpcServiceTunnelIface(device, serviceName)
++	return NewWithContext(context.Background(), device)
++}
++
++// NewWithContext owns the inner display service for the supplied lifetime.
++func NewWithContext(ctx context.Context, device ios.DeviceEntry) (*Service, error) {
++	conn, err := ios.ConnectToXpcServiceTunnelIfaceContext(ctx, device, ServiceName)
+@@ -62 +67 @@ func New(device ios.DeviceEntry) (*Service, error) {
+-		return nil, fmt.Errorf("display.New: failed to connect to %s: %w", serviceName, err)
++		return nil, fmt.Errorf("display.New: failed to connect to %s: %w", ServiceName, err)
+@@ -83,0 +89,2 @@ type VideoStreamRequest struct {
++	// StreamConfig receives the negotiated server port and RTP identities.
++	StreamConfig func(map[string]interface{})
+@@ -124 +131,2 @@ func (s *Service) StartVideoStream(ctx context.Context, req VideoStreamRequest)
+-	if _, err := s.invoke(ctx, featureStartMediaStream, actionMediaStreamStart, input); err != nil {
++	output, err := s.invoke(ctx, featureStartMediaStream, actionMediaStreamStart, input)
++	if err != nil {
+@@ -129,0 +138,5 @@ func (s *Service) StartVideoStream(ctx context.Context, req VideoStreamRequest)
++	if req.StreamConfig != nil {
++		c, _ := output["connection"].(map[string]interface{})
++		cfg, _ := c["streamConfig"].(map[string]interface{})
++		req.StreamConfig(cfg)
++	}
 diff --git a/ios/dtx_codec/channel.go b/ios/dtx_codec/channel.go
 index 9509086..08e8d76 100644
 --- a/ios/dtx_codec/channel.go
@@ -703,7 +734,7 @@ index 0000000..cc7f3a4
 +	}
 +}
 diff --git a/ios/nskeyedarchiver/objectivec_classes.go b/ios/nskeyedarchiver/objectivec_classes.go
-index 9c0e560..93450b9 100644
+index b5c76d2..8272b22 100644
 --- a/ios/nskeyedarchiver/objectivec_classes.go
 +++ b/ios/nskeyedarchiver/objectivec_classes.go
 @@ -5,0 +6 @@ import (
@@ -725,15 +756,17 @@ index 9c0e560..93450b9 100644
 +				testsIdentifiersConfig = append(testsIdentifiersConfig,
 +					XCTTestIdentifier{O: 6, C: components}, XCTTestIdentifier{O: 3, C: components})
 +			}
-@@ -336 +342,6 @@ func NewXCTAttachment(object map[string]interface{}, objects []interface{}) inte
--	userInfo, _ := extractDictionary(objects[object["userInfo"].(plist.UID)].(map[string]interface{}), objects, 0)
+@@ -348,4 +354,5 @@ func NewXCTAttachment(object map[string]interface{}, objects []interface{}) inte
+-	// An absent userInfo arrives as the string "$null", not a dictionary.
+-	var userInfo map[string]interface{}
+-	if raw, isDict := resolveRef(object, "userInfo", objects).(map[string]interface{}); isDict {
+-		userInfo, _ = extractDictionary(raw, objects, 0)
 +	userInfo, err := extractAttachmentUserInfo(object, objects)
 +	if err != nil {
 +		// Decoder factories have no error return. Unarchive converts this into
 +		// its normal decode error; malformed metadata must not be discarded.
 +		panic(fmt.Errorf("XCTAttachment.userInfo: %w", err))
-+	}
-@@ -351,0 +363,41 @@ func NewXCTAttachment(object map[string]interface{}, objects []interface{}) inte
+@@ -366,0 +374,43 @@ func NewXCTAttachment(object map[string]interface{}, objects []interface{}) inte
 +func extractAttachmentUserInfo(object map[string]interface{}, objects []interface{}) (map[string]interface{}, error) {
 +	raw, present := object["userInfo"]
 +	if !present || raw == nil {
@@ -760,17 +793,19 @@ index 9c0e560..93450b9 100644
 +	if !ok {
 +		return nil, fmt.Errorf("must reference NSDictionary, got %T", value)
 +	}
-+	classRef, ok := dictionary[class].(plist.UID)
-+	if !ok || uint64(classRef) >= uint64(len(objects)) {
-+		return nil, fmt.Errorf("dictionary class UID is invalid")
-+	}
-+	classObject, ok := objects[classRef].(map[string]interface{})
-+	if !ok {
-+		return nil, fmt.Errorf("dictionary class is not an object")
-+	}
-+	name, _ := classObject[className].(string)
-+	if name != nsDictionary && name != nsMutableDictionary {
-+		return nil, fmt.Errorf("must reference NSDictionary, got class %q", name)
++	if _, typed := dictionary[class]; typed {
++		classRef, ok := dictionary[class].(plist.UID)
++		if !ok || uint64(classRef) >= uint64(len(objects)) {
++			return nil, fmt.Errorf("dictionary class UID is invalid")
++		}
++		classObject, ok := objects[classRef].(map[string]interface{})
++		if !ok {
++			return nil, fmt.Errorf("dictionary class is not an object")
++		}
++		name, _ := classObject[className].(string)
++		if name != nsDictionary && name != nsMutableDictionary {
++			return nil, fmt.Errorf("must reference NSDictionary, got class %q", name)
++		}
 +	}
 +	return extractDictionary(dictionary, objects, 0)
 +}
@@ -998,39 +1033,39 @@ index 0000000..16f973f
 +	}
 +}
 diff --git a/ios/rsd.go b/ios/rsd.go
-index 5c9e301..5485233 100644
+index 7b34bae..a2750b8 100644
 --- a/ios/rsd.go
 +++ b/ios/rsd.go
 @@ -3,0 +4 @@ import (
 +	"context"
 @@ -7 +7,0 @@ import (
 -	"net"
-@@ -94 +94 @@ func RsdCheckin(rw io.ReadWriter) error {
+@@ -96 +96 @@ func RsdCheckin(rw io.ReadWriter) error {
 -		"Label":           "go-ios",
 +		"Label":           "Link Core",
-@@ -137,2 +137,3 @@ type RsdHandshakeResponse struct {
+@@ -139,2 +139,3 @@ type RsdHandshakeResponse struct {
 -	Udid     string
 -	Services map[string]RsdServiceEntry
 +	Udid      string
 +	OSVersion string
 +	Services  map[string]RsdServiceEntry
-@@ -140,0 +142,3 @@ type RsdHandshakeResponse struct {
+@@ -142,0 +144,3 @@ type RsdHandshakeResponse struct {
 +// GetOSVersion returns the version advertised by this authenticated RSD peer.
 +func (r RsdHandshakeResponse) GetOSVersion() string { return r.OSVersion }
 +
-@@ -155,0 +160,4 @@ func (r RsdHandshakeResponse) GetPort(service string) int {
+@@ -157,0 +162,4 @@ func (r RsdHandshakeResponse) GetPort(service string) int {
 +	shim := fmt.Sprintf("%s.shim.remote", service)
 +	if s, ok := r.Services[shim]; ok {
 +		return int(s.Port)
 +	}
-@@ -170 +178 @@ func NewWithAddrPort(addr string, port int) (RsdService, error) {
+@@ -172 +180 @@ func NewWithAddrPort(addr string, port int) (RsdService, error) {
 -	return newRsdServiceFromTcpConn(conn)
 +	return newRsdServiceFromConn(conn)
-@@ -184 +192 @@ func NewWithAddrPortDevice(addr string, port int, d DeviceEntry) (RsdService, er
+@@ -186 +194,11 @@ func NewWithAddrPortDevice(addr string, port int, d DeviceEntry) (RsdService, er
 -	return newRsdServiceFromTcpConn(conn)
 +	return newRsdServiceFromConn(conn)
-@@ -187 +195,11 @@ func NewWithAddrPortDevice(addr string, port int, d DeviceEntry) (RsdService, er
--func newRsdServiceFromTcpConn(conn *net.TCPConn) (RsdService, error) {
++}
++
 +// NewWithAddrPortDeviceContext binds dialing, HTTP2/XPC startup and RSD reads
 +// to ctx. Cancellation closes only this service socket, not its parent tunnel.
 +func NewWithAddrPortDeviceContext(ctx context.Context, addr string, port int, d DeviceEntry) (RsdService, error) {
@@ -1039,27 +1074,47 @@ index 5c9e301..5485233 100644
 +		return RsdService{}, fmt.Errorf("NewWithAddrPortDeviceContext: failed to connect: %w", err)
 +	}
 +	return newRsdServiceFromConn(conn)
-+}
-+
+@@ -189 +207 @@ func NewWithAddrPortDevice(addr string, port int, d DeviceEntry) (RsdService, er
+-func newRsdServiceFromTcpConn(conn *net.TCPConn) (RsdService, error) {
 +func newRsdServiceFromConn(conn io.ReadWriteCloser) (RsdService, error) {
-@@ -190 +208,2 @@ func newRsdServiceFromTcpConn(conn *net.TCPConn) (RsdService, error) {
+@@ -192 +210,2 @@ func newRsdServiceFromTcpConn(conn *net.TCPConn) (RsdService, error) {
 -		return RsdService{}, fmt.Errorf("newRsdServiceFromTcpConn: failed to connect to http2: %w", err)
 +		_ = conn.Close()
 +		return RsdService{}, fmt.Errorf("newRsdServiceFromConn: failed to connect to http2: %w", err)
-@@ -195 +214,2 @@ func newRsdServiceFromTcpConn(conn *net.TCPConn) (RsdService, error) {
+@@ -197 +216,2 @@ func newRsdServiceFromTcpConn(conn *net.TCPConn) (RsdService, error) {
 -		return RsdService{}, fmt.Errorf("newRsdServiceFromTcpConn: failed to create xpc connection: %w", err)
 +		_ = h.Close()
 +		return RsdService{}, fmt.Errorf("newRsdServiceFromConn: failed to create xpc connection: %w", err)
-@@ -211,0 +232,4 @@ func (s RsdService) Handshake() (RsdHandshakeResponse, error) {
-+	return parseRsdHandshakeResponse(m)
+@@ -261 +281 @@ func AnnounceHost(address string, port int, d DeviceEntry, timeout time.Duration
+-	s, err := newRsdServiceFromTcpConn(conn)
++	s, err := newRsdServiceFromConn(conn)
+@@ -278,0 +299,14 @@ func (s RsdService) handshake(asHost bool) (RsdHandshakeResponse, error) {
++	v, parseErr := parseRsdHandshakeResponse(m)
++	if parseErr == nil {
++		// Sent last, so a failed handshake never announced the host and can be retried.
++		if asHost {
++			if err := s.sendHostHandshake(m); err != nil {
++				golog.Warn("failed to send the host handshake", "module", logModule, "error", err)
++			}
++		}
++
++	}
++	return v, parseErr
 +}
 +
 +func parseRsdHandshakeResponse(m map[string]interface{}) (RsdHandshakeResponse, error) {
-@@ -212,0 +237 @@ func (s RsdService) Handshake() (RsdHandshakeResponse, error) {
+@@ -279,0 +314 @@ func (s RsdService) handshake(asHost bool) (RsdHandshakeResponse, error) {
 +	osVersion := ""
-@@ -213,0 +239 @@ func (s RsdService) Handshake() (RsdHandshakeResponse, error) {
+@@ -280,0 +316 @@ func (s RsdService) handshake(asHost bool) (RsdHandshakeResponse, error) {
 +		osVersion, _ = properties["OSVersion"].(string)
-@@ -235,2 +261,3 @@ func (s RsdService) Handshake() (RsdHandshakeResponse, error) {
+@@ -301,6 +336,0 @@ func (s RsdService) handshake(asHost bool) (RsdHandshakeResponse, error) {
+-		// Sent last, so a failed handshake never announced the host and can be retried.
+-		if asHost {
+-			if err := s.sendHostHandshake(m); err != nil {
+-				golog.Warn("failed to send the host handshake", "module", logModule, "error", err)
+-			}
+-		}
+@@ -308,2 +338,3 @@ func (s RsdService) handshake(asHost bool) (RsdHandshakeResponse, error) {
 -			Services: res,
 -			Udid:     udid,
 +			Services:  res,
@@ -1796,15 +1851,26 @@ index 0000000..838feb4
 +	}
 +}
 diff --git a/ios/tunnel/tunnel.go b/ios/tunnel/tunnel.go
-index cd1bba6..399fd3c 100644
+index cd1bba6..4e714cd 100644
 --- a/ios/tunnel/tunnel.go
 +++ b/ios/tunnel/tunnel.go
-@@ -27 +27 @@ import (
+@@ -15,0 +16 @@ import (
++	"net"
+@@ -27 +28 @@ import (
 -const logModule = "go-ios/tunnel"
 +const logModule = "Link Core/Tunnel"
-@@ -40,0 +41 @@ type Tunnel struct {
+@@ -40,0 +42,2 @@ type Tunnel struct {
 +	done             <-chan error
-@@ -47,0 +49,6 @@ func (t Tunnel) Close() error {
++	listenMedia      func() (net.PacketConn, error)
+@@ -47,0 +51,14 @@ func (t Tunnel) Close() error {
++// ListenMedia receives video on the negotiated userspace interface only.
++func (t Tunnel) ListenMedia() (net.PacketConn, error) {
++	if t.listenMedia == nil {
++		return nil, errors.New("no userspace media interface")
++	}
++	return t.listenMedia()
++}
++
 +// Done reports terminal failure of a userspace tunnel's outer packet pump.
 +// Non-userspace tunnels return nil because they do not expose this lifecycle.
 +func (t Tunnel) Done() <-chan error {
@@ -1812,7 +1878,7 @@ index cd1bba6..399fd3c 100644
 +}
 +
 diff --git a/ios/tunnel/tunnel_api.go b/ios/tunnel/tunnel_api.go
-index 4dfde47..968e3c3 100644
+index baae3aa..1a4abab 100644
 --- a/ios/tunnel/tunnel_api.go
 +++ b/ios/tunnel/tunnel_api.go
 @@ -47 +47 @@ func WaitUntilAgentReady() bool {
@@ -1961,21 +2027,40 @@ index b58704b..ade576f 100644
 -		"model":                       "go-ios",
 +		"model":                       "Link Core",
 diff --git a/ios/tunnel/userspace_tunnel.go b/ios/tunnel/userspace_tunnel.go
-index 37248c5..2fd202d 100644
+index 37248c5..eb55fb0 100644
 --- a/ios/tunnel/userspace_tunnel.go
 +++ b/ios/tunnel/userspace_tunnel.go
-@@ -56,0 +57,5 @@ type UserSpaceTUNInterface struct {
+@@ -23,0 +24 @@ import (
++	"gvisor.dev/gvisor/pkg/tcpip/transport/udp"
+@@ -56,0 +58,5 @@ type UserSpaceTUNInterface struct {
 +// Done reports terminal failure of the outer userspace packet pump.
 +func (iface *UserSpaceTUNInterface) Done() <-chan error {
 +	return iface.endpoint.Done()
 +}
 +
-@@ -154,0 +160,3 @@ func (iface *UserSpaceTUNInterface) Init(mtu uint32, connToTUNIface io.ReadWrite
+@@ -153 +159 @@ func (iface *UserSpaceTUNInterface) Init(mtu uint32, connToTUNIface io.ReadWrite
+-		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol},
++		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol},
+@@ -154,0 +161,3 @@ func (iface *UserSpaceTUNInterface) Init(mtu uint32, connToTUNIface io.ReadWrite
 +	// SACK recovers several lost segments per round trip; gVisor leaves it off.
 +	sack := tcpip.TCPSACKEnabled(true)
 +	iface.networkStack.SetTransportProtocolOption(tcp.ProtocolNumber, &sack)
-@@ -270,0 +279 @@ func connectToUserspaceTunnelLockdown(ctx context.Context, device ios.DeviceEntr
+@@ -270,0 +280,15 @@ func connectToUserspaceTunnelLockdown(ctx context.Context, device ios.DeviceEntr
 +		done:    iface.Done(),
++		listenMedia: func() (net.PacketConn, error) {
++			var wq waiter.Queue
++			ep, createErr := iface.networkStack.NewEndpoint(udp.ProtocolNumber, ipv6.ProtocolNumber, &wq)
++			if createErr != nil {
++				return nil, fmt.Errorf("media endpoint: %s", createErr)
++			}
++			addr := tcpip.FullAddress{NIC: iface.nicID, Addr: tcpip.AddrFromSlice(net.ParseIP(tunnelInfo.ClientParameters.Address).To16())}
++			if bindErr := ep.Bind(addr); bindErr != nil {
++				ep.Close()
++				return nil, fmt.Errorf("media bind: %s", bindErr)
++			}
++			ep.SocketOptions().SetReceiveBufferSize(2<<20, false)
++			return gonet.NewUDPConn(&wq, ep), nil
++		},
 diff --git a/ios/zipconduit/zip_utils.go b/ios/zipconduit/zip_utils.go
 index c8c99ad..a0a7382 100644
 --- a/ios/zipconduit/zip_utils.go
