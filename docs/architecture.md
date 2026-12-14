@@ -1,8 +1,29 @@
 # iOS OTA Architecture
 
-Document revision: `1.7.1`
+Document revision: `1.8.0`
 
-Revised: `2026-12-13`
+Revised: `2026-12-14`
+
+## Video
+
+Version 1.8.0 adds a bounded [Video](remote-capture.md#video) operation.
+One local client holds the existing device lease for the operation.
+An identity-checked RSD lookup opens CoreDevice DisplayService on the
+paired transport. A session-local UDP receiver binds only the negotiated
+IPv6 address inside the userspace stack. Accept media only from that
+phone. No host media port, second tunnel, public viewer or phone helper
+is created. Link Core negotiates the display, and the Mac decodes the
+encoded video with VideoToolbox. Keep only bounded decoder state and
+the latest image. Never log a frame or capture audio.
+
+An explicitly interactive client can use Universal HID during the same
+operation. Touches remain serialized and bound to that operation and
+generation. Frame delivery continues through a drag. The CLI handles
+local file output. The daemon accepts only bounded normalized gestures
+on this channel. A control EOF, cancellation, timeout or connection loss
+ends input, releases a held touch, stops this stream and closes the inner
+services. Never recover by replaying a gesture. The outer tunnel retains
+its existing independent lifetime. Idle operation opens no media service.
 
 ## Direct swipe
 
@@ -362,7 +383,7 @@ pairing identity. No central job scheduler is added by this release.
   to GitHub first and NAS second. Contabo has no source or release role;
 - Go toolchain: `1.26.5` for macOS arm64;
 - Link Core upstream: `danielpaulus/go-ios` commit
-  `3ebc297691a9e364772aef027744ebc0c49421a5`;
+  `ce32daee2115b3d25eebb1f23cfa892df0e82503`;
 - maintained downstream change: `patches/link-core-tailnet.patch`.
 
 The installer verifies the Go archive checksum, verifies the exact upstream

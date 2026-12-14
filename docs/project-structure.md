@@ -1,7 +1,7 @@
 ---
 name: Project Structure
-revision: 2.1.1
-revised_at: 2026-12-13
+revision: 2.2.0
+revised_at: 2026-12-14
 status: authoritative
 source_revision: 6531eb261424a3a8971baf4ae4cd01e534aa4639
 analysis_model: gpt-6.2-sol
@@ -10,7 +10,7 @@ reasoning_effort: xhigh
 
 # iOS OTA — Project structure
 
-Enable operators to install and verify Xcode-signed iOS apps, capture screenshots, swipe directly, run native XCTest, sample diagnostics, and control system location through one authenticated macOS bridge to a paired iPhone.
+Enable operators to install and verify Xcode-signed iOS apps, preview live video, capture screenshots, swipe directly, run native XCTest, sample diagnostics, and control system location through one authenticated macOS bridge to a paired iPhone.
 
 ## Boundaries
 
@@ -80,6 +80,10 @@ Captures through the verified phone's Instruments channel with a five-second RPC
 #### Original PNG file export
 
 Reads one JSON header and an exact-length PNG body capped at 64 MiB, preserving bytes already buffered after the header. Exports only decodable PNGs within 16 megapixels and writes the original bytes to a new owner-only file without overwriting an existing file. One socket-to-file interface enforces framing, decode limits, and exclusive file creation. A capture could be corrupted, expose screen contents, or overwrite an existing file. [Source](../cmd/lyo-nodus-ios-ota/screenshot.go).
+
+### Video
+
+The local owner can preview the encoded iPhone display, request a decoded frame and control the touchscreen over one authenticated tunnel. Video is opt-in and time-limited. [Source](remote-capture.md#video).
 
 ### Swipe
 

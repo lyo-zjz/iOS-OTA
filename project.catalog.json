@@ -4,7 +4,7 @@
     "project_key": "IOSOTA",
     "slug": "ios-ota",
     "display_name": "iOS OTA",
-    "objective": "Enable operators to install and verify Xcode-signed iOS apps, capture screenshots, swipe directly, run native XCTest, sample diagnostics, and control system location through one authenticated macOS bridge to a paired iPhone."
+    "objective": "Enable operators to install and verify Xcode-signed iOS apps, preview live video, capture screenshots, swipe directly, run native XCTest, sample diagnostics, and control system location through one authenticated macOS bridge to a paired iPhone."
   },
   "modules": [
     {
@@ -316,6 +316,16 @@
       "display_name": "Unprivileged macOS service installation",
       "objective": "Installs Lyo Nodus iOS OTA through launchd as the Mac owner's user service, with pairing and operation independent of release storage.",
       "source_path": "scripts/install.sh"
+    },
+    {
+      "module_key": "video",
+      "module_order": 32,
+      "group": "main",
+      "kind": "module",
+      "type": "capability",
+      "display_name": "Video",
+      "objective": "Show the paired phone display and send direct gestures within a bounded owner-only session. Count delivered video and media traffic without recording the screen.",
+      "source_path": "docs/remote-capture.md"
     }
   ],
   "gates": [

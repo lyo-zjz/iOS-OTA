@@ -1,7 +1,7 @@
 # Remote Capture
 
-Document revision: 1.8.2
-Revised: 2026-12-13
+Document revision: 1.9.0
+Revised: 2026-12-14
 Status: current iOS OTA capture contract
 
 The earlier preview preparation restriction is superseded by the activation
@@ -20,6 +20,57 @@ not consult Xcode destinations or local usbmuxd. WebDriverAgent is not used.
 Direct scrolling uses the paired developer service on iOS 27. The separate
 native test workflow requires a signed test bundle. Accessibility selectors
 and test methods remain exclusive to that workflow.
+
+## Video
+
+Use Video on an unlocked portrait iPhone with Developer Mode and the
+developer image available. The paired Mac receives the iPhone's encoded
+main display. There is no phone-side installation or XCTest dependency.
+Finish video before using the microphone or camera. iOS can refuse a
+stream while a sensor is in use, and an active stream can affect capture.
+
+~~~sh
+"$OTA" video --profile "$profile" --check
+"$OTA" video --profile "$profile" --duration 15s
+"$OTA" video --profile "$profile" --duration 60s --preview
+"$OTA" video --profile "$profile" --duration 60s --control
+~~~
+
+The check verifies service discovery without starting a stream. The
+default run receives and decodes video, reports timing and traffic,
+and discards the images on exit. The duration defaults to 30 seconds
+and accepts whole seconds from 1 to 1800. A local preview presents the
+live display on the Mac. Use a click or drag inside the phone image.
+Close the preview or interrupt the command to finish early.
+
+Control mode accepts one JSON object per line on stdin. Wait for
+`video_ready`, inspect a current frame and confirm the expected app,
+orientation and target before touching. Coordinates follow Swipe. Keep
+one gesture in flight. An input receipt confirms dispatch only. Inspect
+a subsequent frame to confirm the result. Never replay a partial gesture.
+
+~~~jsonl
+{"action":"frame","output":"/private/tmp/ios-ota-before.png"}
+{"action":"tap","point":[0.33,0.96]}
+{"action":"swipe","from":[0.77,0.51],"to":[0.23,0.51],"duration_ms":450}
+{"action":"frame","output":"/private/tmp/ios-ota-after.png"}
+{"action":"stop"}
+~~~
+
+Only an explicit frame request writes a new owner-only PNG on the Mac.
+It uses the most recent decoded video image, with its original frame
+sequence and receive time. Use Screenshot when original device pixels
+are required. Closing control input ends capture. All modes leave
+audio, clipboard, location, and unrelated app operations alone.
+
+Measure setup to first decoded frame separately from warm interaction.
+Compare contact to observed screen change for matched controls. Count
+the bytes of incoming media datagrams including RTP headers, feedback
+separately if present, and account for the observation interval. The
+media average excludes outer tunnel and link overhead. Report PNG
+bytes per successful capture separately. Decoder output measures the
+stream delivered to the paired Mac. Use the separate Core Animation
+metric to sample device composition. Stop capture during ordinary use.
 
 ## Swipe
 
