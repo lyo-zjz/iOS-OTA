@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `1.8.2`
+Document revision: `1.8.3`
 
 Revised: `2026-12-14`
 
@@ -23,11 +23,12 @@ publishing media. On the paired iPhone, payload type 100 carried HEVC
 parameter sets and HEVC IDR fragments. A fixed mapping from 100 to AVC
 dropped every picture despite continuous packet sequence numbers.
 
-Version 1.8.2 adds rate feedback for moving text and a bounded refresh
-as activity settles. The receiver reports delivered packet counts on the
-media clock. Recover a clean picture after a burst without requesting
-keyframes on every frame or while idle. This work runs only during a
-requested stream. Include its traffic in the video counters.
+Version 1.8.2 adds a bounded refresh as movement settles. Keep per-frame
+receipts and receiver reports. Rate hints alone failed to restore the
+text on the paired device, so the receiver requests a clean reference
+picture once after a burst. Do not request keyframes on every frame or
+while idle. This work runs only during a requested stream. Include its
+traffic in the video counters.
 
 An explicitly interactive client can use Universal HID during the same
 operation. Touches remain serialized and bound to that operation and
