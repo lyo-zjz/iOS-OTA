@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -244,7 +245,7 @@ func TestLiveStopDoesNotWaitForRecognition(t *testing.T) {
 	in, out := io.Pipe()
 	defer in.Close()
 	defer out.Close()
-	c.startLive(ctx, false)
+	c.startLive(ctx, false, &visionWorker{ctx: ctx})
 	done := make(chan error, 1)
 	go func() { done <- c.serve(ctx, in, json.NewEncoder(io.Discard)) }()
 	if _, e := io.Copy(out, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"stop"}`+"\n")); e != nil {
@@ -266,5 +267,144 @@ func TestLiveStopDoesNotWaitForRecognition(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("observer did not stop")
+	}
+}
+
+func TestLiveLabelIdentityAndOcclusion(t *testing.T) {
+	c, _ := fixtureLive(t)
+	ctx := t.Context()
+	ask := func(data string) error {
+		_, err := c.execute(ctx, rpcRequest{Method: "track", Params: []byte(data)})
+		return err
+	}
+	for _, q := range []string{`{"text":""}`, `{"text":" "}`, `{"text":"Play","tap":true}`, `{"point":[0.1,0.1]}`} {
+		if ask(q) != errParams {
+			t.Fatalf("accepted %s", q)
+		}
+	}
+	if ask(`{"text":"Play"}`) != nil {
+		t.Fatal("tracking failed")
+	}
+	q := c.live.target.Load()
+	item := element{Text: "Play", Confidence: 1, Bounds: rect{.25, .375, .25, .0625}}
+	ref := &observation{Frame: 10, Generation: 1, Items: []element{item, item}}
+	if newTrack(q, ref, 0) != nil {
+		t.Fatal("ambiguous text")
+	}
+	ref.Items = ref.Items[:1]
+	ref.Items[0].Confidence = .25
+	if newTrack(q, ref, 0) != nil {
+		t.Fatal("low-confidence text")
+	}
+	ref.Items[0] = item
+	for i := range ref.grid {
+		ref.grid[i] = byte(i*97 + i/cols*41 + (i/cols)*(i%cols))
+	}
+	track := newTrack(q, ref, 0)
+	if track == nil {
+		t.Fatal("missing initial target")
+	}
+	moved := &observation{Frame: 11, Generation: 1}
+	copy(moved.grid[:], ref.grid[6*cols:])
+	got := track.advance(q, moved, -5)
+	if got == nil || got.Source != 10 || got.Bounds[1] != .375-6.0/rows {
+		t.Fatal("wrong position", got)
+	}
+	if track.advance(q, &observation{Frame: 12, Generation: 1}, -1) != nil {
+		t.Fatal("tracking occluded text")
+	}
+	if ask(`{"text":"Open"}`) != nil || track.advance(c.live.target.Load(), moved, -1) != nil {
+		t.Fatal("old tracking intent")
+	}
+	if ask(`{}`) != nil || c.live.target.Load() != nil || len(c.actions) != 0 {
+		t.Fatal("unexpected action")
+	}
+}
+
+func TestTrackBetweenRowsAndRepeatedPeaks(t *testing.T) {
+	q := &selector{Text: "Play"}
+	item := element{Text: q.Text, Confidence: 1, Bounds: rect{.25, .375, .25, .0625}}
+	ref := &observation{Frame: 1, Items: []element{item}}
+	next := &observation{Frame: 2}
+	for y := 0; y < rows; y++ {
+		for x := range cols {
+			j := y*cols + x
+			if y >= 75 && y < 81 {
+				ref.grid[j] = 180
+			}
+			if y >= 72 && y < 79 {
+				next.grid[j] = 180
+				if y == 72 || y == 78 {
+					next.grid[j] = 90
+				}
+			}
+		}
+	}
+	match := newTrack(q, ref, 0).advance(q, next, -3)
+	if match == nil || match.Bounds[1] != .375-2.5/rows {
+		t.Fatalf("missed half-row motion: %+v", match)
+	}
+	for i := range ref.grid {
+		ref.grid[i] = byte((i / cols) % 3 * 80)
+		next.grid[i] = ref.grid[i]
+	}
+	if newTrack(q, ref, 0).advance(q, next, -3) != nil {
+		t.Fatal("tracked one of several identical peaks")
+	}
+}
+
+func TestLiveLabelRecheck(t *testing.T) {
+	p := liveLoop{liveFeed: &liveFeed{}}
+	q := &selector{Text: "Library"}
+	p.target.Store(q)
+	o := &observation{Frame: 84, Items: []element{{Text: q.Text, Confidence: .3, Bounds: rect{.23, .78, .16, .04}}}}
+	pass := livePass{target: q, screen: o, moving: true}
+	p.observeLabel(pass)
+	band, ok := p.check.region(q, -48)
+	if !ok || p.label != nil || band.top >= .53 || band.bottom <= .57 || band.bottom >= .78 {
+		t.Fatal("expected one shifted close read", band)
+	}
+	if _, ok := p.check.region(q, -180); ok {
+		t.Fatal("target outside screen")
+	}
+	if _, ok := p.check.region(&selector{Text: q.Text}, -1); ok {
+		t.Fatal("reused stale target")
+	}
+	pass.recheck = true
+	p.observeLabel(pass)
+	if p.label != nil || p.check != nil {
+		t.Fatal("retried a weak confirmation")
+	}
+	o.Items[0].Confidence = .95
+	p.observeLabel(pass)
+	if p.label == nil || p.check != nil {
+		t.Fatal("missed a strong confirmation")
+	}
+	o.Items = append(o.Items, o.Items[0])
+	p.observeLabel(pass)
+	if p.label != nil || p.check != nil {
+		t.Fatal("ambiguous confirmation")
+	}
+	p.target.Store(&selector{Text: "Other"})
+	o.Items = o.Items[:1]
+	p.observeLabel(pass)
+	if p.label != nil || p.check != nil {
+		t.Fatal("accepted a superseded confirmation")
+	}
+}
+
+func TestVisionWorkerRejectsMalformedInput(t *testing.T) {
+	for _, data := range [][]byte{
+		{0, 0}, // truncated header
+		{0, 0, 0, 0, 0, 0, 0, 1},
+		{0, 0, 0x20, 0, 0, 0, 0x20, 0}, // exceeds plane limit
+		{0, 0, 0, 2, 0, 0, 0, 2, 1, 2}, // truncated plane
+	} {
+		if err := serveVision(bytes.NewReader(data), io.Discard); err != errVision {
+			t.Fatal("accepted malformed input", err)
+		}
+	}
+	if err := serveVision(bytes.NewReader(nil), io.Discard); err != nil {
+		t.Fatal(err)
 	}
 }

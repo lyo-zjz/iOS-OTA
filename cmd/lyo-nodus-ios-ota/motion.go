@@ -138,3 +138,116 @@ func verticalShift(a, b *grid) int {
 	}
 	return shift
 }
+
+type trackedLabel struct {
+	Text   string `json:"text"`
+	Source uint64 `json:"source_frame"`
+	Bounds rect   `json:"bounds"`
+	target *selector
+}
+
+type labelTrack struct {
+	target   *selector
+	original *observation
+	box      rect
+	offset   int
+}
+
+// A low-confidence string can request a closer look but can never
+// directly produce an estimate. Move the band to the new frame first.
+type labelCheck struct {
+	target *selector
+	box    rect
+}
+
+func (c *labelCheck) region(q *selector, travel int) (textBand, bool) {
+	if c == nil || c.target != q {
+		return textBand{}, false
+	}
+	y := c.box[1] + c.box[3]/2 + float64(travel)/rows
+	if y <= 0 || y >= 1 {
+		return textBand{}, false
+	}
+	margin := max(12.0/rows, c.box[3]*2)
+	return textBand{max(0, y-margin), min(1, y+margin)}, true
+}
+
+func newTrack(q *selector, o *observation, offset int) *labelTrack {
+	if q == nil || o == nil {
+		return nil
+	}
+	item, err := o.unique(*q)
+	if err != nil || item.Confidence < .5 || item.Bounds[2] <= 0 || item.Bounds[3] <= 0 {
+		return nil
+	}
+	return &labelTrack{q, o, item.Bounds, offset}
+}
+
+// Correlate only a small vertical neighborhood on the existing grid. A
+// moving label is advisory and never substitutes for a fresh text selector.
+func (l *labelTrack) advance(q *selector, cur *observation, dy int) *trackedLabel {
+	ref := l.original
+	if l.target != q || dy == 0 || cur.Generation != ref.Generation || cur.Frame <= ref.Frame ||
+		cur.Width != ref.Width || cur.Height != ref.Height {
+		return nil
+	}
+	x0 := max(0, int(l.box[0]*cols)-1)
+	x1 := min(cols, int(math.Ceil((l.box[0]+l.box[2])*cols))+1)
+	y0 := max(0, int(l.box[1]*rows)-1)
+	y1 := min(rows, int(math.Ceil((l.box[1]+l.box[3])*rows))+1)
+	expected := l.offset + dy
+	const radius = 3
+	var scores [2*radius + 1]float64
+	peak := 0
+	for i := range scores {
+		offset := expected + i - radius
+		if y0+offset < 0 || y1+offset > rows {
+			continue
+		}
+		// Normalized cross-correlation rejects a flat or occluded patch.
+		var u, v, uu, vv, uv float64
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				a := float64(ref.grid[y*cols+x])
+				b := float64(cur.grid[(y+offset)*cols+x])
+				u += a
+				v += b
+				uu += a * a
+				vv += b * b
+				uv += a * b
+			}
+		}
+		n := float64((x1 - x0) * (y1 - y0))
+		a, b := n*uu-u*u, n*vv-v*v
+		if n < 9 || min(a, b) < 64*n*n {
+			continue
+		}
+		scores[i] = (n*uv - u*v) / math.Sqrt(a*b)
+		if scores[i] > scores[peak] {
+			peak = i
+		}
+	}
+	best := scores[peak]
+	shift := expected + peak - radius
+	if best < .70 || (shift-l.offset)*dy < 0 {
+		return nil
+	}
+	// The same line can straddle two grid rows. Only a separate peak
+	// indicates an ambiguous match. Fit the local peak to a parabola.
+	for i, score := range scores {
+		if (i < peak-1 || i > peak+1) && best-score < .025 {
+			return nil
+		}
+	}
+	position := float64(shift)
+	if best < 1 && peak > 0 && peak+1 < len(scores) && y0+shift > 0 && y1+shift < rows {
+		left, right := scores[peak-1], scores[peak+1]
+		if curvature := 2*best - left - right; curvature > .001 {
+			position += .5 * (right - left) / curvature
+		}
+	}
+	l.offset = shift
+	box := l.box
+	box[1] += position / rows
+	return &trackedLabel{Text: q.Text, Source: ref.Frame, Bounds: box, target: q}
+}

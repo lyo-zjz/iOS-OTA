@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.13.1 · 2026-12-15
+Revision 2.14.0 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -115,10 +115,33 @@ to one session. Inspect `params.phase` on each `screen` notification.
 | Phase | Meaning |
 | --- | --- |
 | `moving` | The previous revision is invalid. `region` covers the changed rows. An optional `shift_y` estimates content displacement between samples in screen heights, positive downward. |
-| `partial` | `items` covers only the entering `region` during a scroll. These observations can help the caller decide when to lift a contact. |
+| `partial` | `items` covers only the reported `region` during a scroll. This can be newly visible rows or a closer look at a requested label. |
 | `settled` | A current reading replaces the last screen state. |
 | `stale` | No sufficiently recent picture or sender confirmation is available. |
 | `unavailable` | Recognition failed. Wait for a new settled reading. |
+
+### Tracking a label
+
+Use `track` inside a live session to follow one text label as a list moves.
+For example, a client looking for Notebook can send
+
+~~~json
+{"jsonrpc":"2.0","id":8,"method":"track","params":{"text":"Notebook"}}
+~~~
+
+This starts no gesture. Set another text to change the target, or send
+`track` with empty parameters to clear it. Only a unique, confident reading
+in the observed region can start a track. When the exact text is present
+with low confidence, Control can check its predicted region once more at
+full resolution while the list moves. Between reads, the Mac estimates
+the position from the original label's brightness pattern and the list's
+movement. A `moving` notification can include `tracked` with `text`,
+`source_frame` and estimated `bounds`. Changing or clearing the target
+invalidates prior estimates. Discard a prior estimate when no match
+is reported. These hints cannot resolve identical names outside the
+observed area. A click still requires a new settled check.
+
+### Acting on a screen
 
 Use the revision from a settled notification or a fresh `read` when issuing
 a live `tap`, `swipe` or `touch.down`. For example, if the current revision is
@@ -131,27 +154,36 @@ a live `tap`, `swipe` or `touch.down`. For example, if the current revision is
 If the screen changed, inspect the new state before choosing another action.
 Never replay the old input. A `touch.move` or `touch.up` continues the current
 contact. Use `stats` for decoder and recognition counters without screen text.
-The result includes the CLI's cumulative user and system CPU time in
-`cpu_us`, CPU time since the first decoded picture in `stream_cpu_us`,
-peak resident memory in `peak_rss_bytes` and the actual VideoToolbox
-selection in `hardware_decode` (`null` when unavailable). These counters do
-not measure the phone, the bridge or separate system processes.
+The result includes the client's cumulative user and system CPU time in
+`cpu_us` and CPU time since stream startup in `stream_cpu_us`. Both
+include the recognition worker through its latest response or exit.
+`peak_rss_bytes` adds the client's peak resident memory and the highest
+worker peak, a conservative estimate that can double-count shared pages.
+`hardware_decode` reports the actual VideoToolbox selection (`null` when
+unavailable). `worker_restarts` counts worker restart attempts. These counters
+exclude the phone, the bridge and independent system processes.
 Send `stop` to end the operation. The client chooses every action.
 
-Live recognition selects the CPU for the main recognition stage and
-uses Vision's accurate revision 2 for predictable model
-startup on macOS 27. Apple has deprecated this revision. Control requires
-the system to advertise it and pass the local test before opening a live session. On the
-tested M4 it supports Simplified Chinese, Traditional Chinese, English,
-French, Italian, German, Spanish and Brazilian Portuguese. The on-demand
-reader and read-only watch retain automatic language detection. Live mode never retries
-an unreadable screen in a different language model.
+Live recognition selects the CPU for Vision's main recognition stage.
+It uses accurate revision 2 for short startup times on macOS 27. Apple
+has deprecated this revision. Control requires system support and a passing
+local bilingual test. `control --prepare` reports the languages advertised
+by Vision. On the tested M4 these are Simplified Chinese, Traditional
+Chinese, English, French, Italian, German, Spanish and Brazilian Portuguese.
+The on-demand reader and read-only watch retain automatic language detection.
+
+Control runs one private recognition process for the live session. Only a
+luminance band passes through its local pipe. A worker error or a two-second
+recognition timeout causes `unavailable` and invalidates prior estimates.
+Video stays connected. Control checks a fresh worker with the same model
+before reading new pixels. Wait for a new `settled` state before acting.
 
 Control processes the video in memory. It samples new pictures up to 20
 times per second and limits recognition to one request at a time with at
 most four starts per second. During vertical movement it sizes a partial
 read to the newly exposed rows and spaces reads by the CPU time used by
-the whole client. Preview recognition uses a smaller luminance image and
+the whole client. A label recheck takes priority over the next preview,
+within the same four-start limit. Preview recognition uses a smaller luminance image and
 the same language settings as full-resolution, settled text. Motion detection continues
 while recognition is delayed.
 Settled reads take priority. The client's actual CPU usage can vary.
@@ -173,9 +205,13 @@ Control Fixture to generate a synthetic portrait list with Chinese and
 English labels, a row edit and a scroll. The 30 FPS scene includes three
 seconds of movement and the 60 FPS scene includes twelve. It streams HEVC
 into the built CLI through a private test socket. It checks English and
-Chinese labels visible only during the long scroll, then verifies
+Chinese labels visible only during the long scroll, checks motion estimates
+against the rendered position, then verifies
 rejection of an obsolete selection and a
 single receipt for the current selection against that same test socket.
+A separate recovery case suspends and then terminates test workers during
+playback. It checks that the video advances, stale input is rejected and
+recognition resumes on a new picture within the same display generation.
 It needs no device, real profile or pairing. The process measurements
 exclude the generator and the phone transport.
 
@@ -203,6 +239,7 @@ a video backlog. Watch emits changes and does not write images.
 | `tap` | One `text` or one `point` such as `[0.5,0.4]`. Include `revision` in live mode. |
 | `swipe` | `from`, `to` and `duration_ms` use the same bounds as Swipe. Include `revision` in live mode. |
 | `stats` | Live mode only. No arguments. |
+| `track` | Live mode only. Set `text` to follow one label or omit it to stop tracking. |
 | `frame` | `output` is a new absolute PNG path on this Mac. |
 | `stop` | No arguments. Release this client. |
 

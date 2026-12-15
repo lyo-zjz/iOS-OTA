@@ -138,6 +138,9 @@ func (c *controller) serve(ctx context.Context, in io.Reader, out *json.Encoder)
 		case <-ctx.Done():
 			return nil
 		case event := <-updates:
+			if event.Tracked != nil && event.Tracked.target != c.live.target.Load() {
+				event.Tracked = nil
+			}
 			if err := out.Encode(map[string]any{"jsonrpc": "2.0", "method": "screen", "params": event}); err != nil {
 				return err
 			}
@@ -217,6 +220,22 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 		return nil, errStale
 	}
 	switch r.Method {
+	case "track":
+		var p struct {
+			Text *string `json:"text,omitempty"`
+		}
+		if c.live == nil || c.live.readOnly || !strictObject(r.Params, &p) {
+			return nil, errParams
+		}
+		var target *selector
+		if p.Text != nil {
+			target = &selector{Text: *p.Text}
+			if !target.valid() {
+				return nil, errParams
+			}
+		}
+		c.live.target.Store(target)
+		return true, nil
 	case "stats":
 		if c.live == nil || !strictObject(r.Params, &struct{}{}) {
 			return nil, errParams

@@ -50,6 +50,112 @@ func TestLiveVideo(t *testing.T) {
 			replayLive(t, dir, fps, travel, clip)
 		})
 	}
+	t.Run("recovery", func(t *testing.T) {
+		clip, err := exec.CommandContext(t.Context(), generator, "30", "3").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkWorkerRecovery(t, clip)
+	})
+}
+
+// Control the exact child started by this test. No PID lookup or service
+// discovery is involved. A stopped child exercises the real pipe deadline.
+func checkWorkerRecovery(t *testing.T, clip []byte) {
+	t.Helper()
+	v := &visionWorker{ctx: t.Context(), path: "../../.build/lyo-nodus-ios-ota"}
+	if err := v.start(); err != nil {
+		t.Fatal(err)
+	}
+	defer v.close()
+	c := &controller{ready: make(chan struct{}), actions: make(chan linkcore.VideoAction, 4)}
+	defer c.display.close()
+	c.live = &liveFeed{generation: 1, display: &c.display, worker: v, updates: make(chan screenUpdate, 1)}
+	p := liveLoop{liveFeed: c.live, done: make(chan livePass, 1)}
+	ticks := time.NewTicker(liveInterval)
+	defer ticks.Stop()
+	var seq uint64
+	picture := func(until uint64) *imageSample {
+		t.Helper()
+		for seq < until {
+			n := int(binary.BigEndian.Uint32(clip))
+			seq++
+			frame := &linkcore.VideoFrame{Sequence: seq, Key: seq == 1, Codec: "hevc", Bytes: n, ReceivedAt: time.Now()}
+			if err := c.consume(linkcore.Response{Generation: 1, Frame: frame, MediaData: clip[4 : 4+n]}); err != nil {
+				t.Fatal(err)
+			}
+			clip = clip[4+n:]
+		}
+		s, err := c.display.sample(1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.track(time.Now().Add(-quietPeriod), &s.screen)
+		return s
+	}
+	read := func(s *imageSample) error {
+		defer s.release()
+		return v.read(s, fullScreen, false)
+	}
+	confirm := func(until uint64, text string) {
+		t.Helper()
+		current := p.stable.Load()
+		if current == nil || current.Frame != until || current.Generation != 1 || len(current.find(selector{Text: text})) != 1 {
+			t.Fatalf("missing %s after recovery at %d", text, until)
+		}
+	}
+	initial := picture(1)
+	p.complete(livePass{screen: &initial.screen, band: fullScreen, err: read(initial)})
+	confirm(1, "Original")
+	for i, tc := range []struct {
+		signal syscall.Signal
+		frame  uint64
+		want   string
+	}{{syscall.SIGSTOP, 92, "Updated"}, {syscall.SIGKILL, 362, "Details"}} {
+		previous := p.stable.Load().Revision
+		s := picture(tc.frame)
+		if err := v.cmd.Process.Signal(tc.signal); err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		result := make(chan error, 1)
+		go func() { result <- read(s) }()
+		picture(tc.frame + 4).release()
+		if err := c.checkRevision(&previous); err != errStale {
+			t.Fatal("stale input allowed", err)
+		}
+		err := <-result
+		if err != errVision || time.Since(start) > 4*time.Second {
+			t.Fatal("unbounded worker failure", err)
+		}
+		p.complete(livePass{screen: &s.screen, band: fullScreen, err: err})
+		if event := <-p.updates; event.Phase != "unavailable" || event.Revision != 0 || v.cmd != nil {
+			t.Fatal("failed worker still active")
+		}
+		picture(tc.frame + 5).release()
+		limit := time.After(22 * time.Second)
+		for p.stable.Load() == nil {
+			select {
+			case <-ticks.C:
+				p.sample(time.Now())
+			case pass := <-p.done:
+				if pass.err != nil {
+					t.Fatal(pass.err)
+				}
+				p.complete(pass)
+				if pass.screen == nil {
+					picture(tc.frame + 6).release()
+				}
+			case <-limit:
+				t.Fatal("automatic worker replacement stalled")
+			}
+		}
+		confirm(tc.frame+6, tc.want)
+		t.Logf("worker %v to new verified picture in %v", tc.signal, time.Since(start))
+		if v.restarts.Load() != uint64(i+1) || p.failed.Load() != uint64(i+1) || len(c.actions) > 0 || c.generation != 1 {
+			t.Fatal("unexpected restart, action or reconnection")
+		}
+	}
 }
 
 func replayLive(t *testing.T, dir string, fps, travel int, clip []byte) {
@@ -132,6 +238,10 @@ func replayLive(t *testing.T, dir string, fps, travel int, clip []byte) {
 	}()
 
 	start := time.Now()
+	target, row := "Updated", 4
+	if travel >= 12 {
+		target, row = "Harbor", 28
+	}
 	frames := (12 + travel) * fps
 	for i := range frames {
 		if len(clip) < 4 {
@@ -142,6 +252,9 @@ func replayLive(t *testing.T, dir string, fps, travel int, clip []byte) {
 			t.Fatal("bad picture")
 		}
 		time.Sleep(time.Until(start.Add(time.Second * time.Duration(i) / time.Duration(fps))))
+		if i == 2*fps {
+			fmt.Fprintf(in, `{"jsonrpc":"2.0","method":"track","params":{"text":%q},"id":6}`+"\n", target)
+		}
 		if i == 6*fps || i == (6+travel)*fps {
 			fmt.Fprintf(in, `{"jsonrpc":"2.0","method":"stats","id":%d}`+"\n", i)
 		}
@@ -162,9 +275,12 @@ func replayLive(t *testing.T, dir string, fps, travel int, clip []byte) {
 	saw := map[string]bool{}
 	var initialCPU float64
 	var streamCPU float64
+	var peak int64
 	var revision uint64
 	var first, scrolling, chinese, sent, stopped bool
 	partial := 0
+	predictions := 0
+	var worst float64
 	moving, final, reported := false, false, false
 	for msg := range messages {
 		var event struct {
@@ -175,6 +291,7 @@ func replayLive(t *testing.T, dir string, fps, travel int, clip []byte) {
 				Frame, Revision uint64
 				Shift           float64 `json:"shift_y"`
 				Items           []element
+				Tracked         *trackedLabel
 			}
 			Result json.RawMessage
 			Error  *rpcError
@@ -184,6 +301,16 @@ func replayLive(t *testing.T, dir string, fps, travel int, clip []byte) {
 		}
 		if event.Method == "screen" {
 			p := event.Params
+			if label := p.Tracked; label != nil {
+				if p.Phase != "moving" || label.Text != target || label.Source >= p.Frame {
+					t.Fatalf("invalid prediction: %+v", label)
+				}
+				predictions++
+				seconds := float64(p.Frame-1) / float64(fps)
+				expected := (397 + float64(row)*213 - 22 - 852*max(0, min(float64(travel), seconds-6))) / 2896
+				center := label.Bounds[1] + label.Bounds[3]/2
+				worst = max(worst, center-expected, expected-center)
+			}
 			if p.Phase == "moving" && p.Shift < 0 {
 				moving = true
 			}
@@ -233,12 +360,15 @@ func replayLive(t *testing.T, dir string, fps, travel int, clip []byte) {
 			var stats struct {
 				Full, Regional, Failed, Decoded int
 				CPU                             float64 `json:"stream_cpu_us"`
+				Peak                            int64   `json:"peak_rss_bytes"`
+				Restarts                        uint64  `json:"worker_restarts"`
 			}
-			if json.Unmarshal(event.Result, &stats) != nil || stats.Regional < 1 || stats.Full < 2 || stats.Failed > 0 || stats.Decoded < frames-2 || stats.Full+stats.Regional > 4*travel+8 {
+			if json.Unmarshal(event.Result, &stats) != nil || stats.Regional < 1 || stats.Full < 2 || stats.Failed > 0 || stats.Restarts != 0 || stats.Decoded < frames-2 || stats.Full+stats.Regional > 4*travel+8 {
 				t.Error("unexpected observation budget or decoder stats")
 			}
 			reported = true
 			streamCPU = stats.CPU
+			peak = stats.Peak
 		}
 		if event.ID == 2 {
 			final = bytes.Contains(event.Result, []byte("Details"))
@@ -294,10 +424,16 @@ func replayLive(t *testing.T, dir string, fps, travel int, clip []byte) {
 		t.Fatal(err, diagnostics.String())
 	}
 	elapsed := time.Since(start)
-	usage := cli.ProcessState.SysUsage().(*syscall.Rusage)
-	t.Logf("stream %.1f%% of one core, peak RSS %.1f MiB, elapsed %v", streamCPU/float64(elapsed.Microseconds())*100, float64(usage.Maxrss)/(1<<20), elapsed)
+	if peak <= cli.ProcessState.SysUsage().(*syscall.Rusage).Maxrss {
+		t.Error("missing worker memory")
+	}
+	t.Logf("stream %.1f%% of one core, combined peak RSS %.1f MiB, elapsed %v", streamCPU/float64(elapsed.Microseconds())*100, float64(peak)/(1<<20), elapsed)
 	t.Logf("partial observations %d, transient labels %v/%v, sent %v, stopped %v", partial, scrolling, chinese, sent, stopped)
-	if !moving || !final || !reported || len(saw) != 6 || !sent || !stopped || partial == 0 || travel == 12 && (!scrolling || !chinese) {
+	t.Logf("motion estimates %d, worst error %.2f%% of height", predictions, worst*100)
+	if predictions < 2 || worst > .02 {
+		t.Error("lost or inaccurate track")
+	}
+	if !moving || !final || !reported || len(saw) != 6 || !sent || !stopped || partial == 0 || travel >= 12 && (!scrolling || !chinese) {
 		t.Fatalf("scroll=%v current=%v stats=%v labels=%v", moving, final, reported, saw)
 	}
 }

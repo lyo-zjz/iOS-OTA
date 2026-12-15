@@ -12,11 +12,11 @@ void video_image_release(void *);
 void *video_png(void *, const uint8_t **, size_t *);
 void *video_jpeg(void *, const uint8_t **, size_t *);
 void video_data_release(void *);
+enum { ControlTestWidth = 864, ControlTestHeight = 1536 };
 void *control_test_image(void);
-enum { ControlRead, ControlLive, ControlPreview };
 char *control_languages(int);
 int control_grid(void *, uint8_t *, int, int);
-void *control_text(void *, const uint8_t *, size_t, double, double, int, const uint8_t **, size_t *);
+void *control_text(void *, const uint8_t *, size_t, int, const uint8_t **, size_t *);
 
 void *video_preview_create(uintptr_t);
 void video_preview_present(void *, void *);

@@ -11,31 +11,34 @@ import (
 // The only pixels shared across goroutines belong to an explicitly retained
 // imageSample. State and notifications hold text and a small luma grid.
 type screenUpdate struct {
-	Phase  string  `json:"phase"`
-	ShiftY float64 `json:"shift_y,omitempty"`
-	Region *rect   `json:"region,omitempty"`
+	Phase   string        `json:"phase"`
+	ShiftY  float64       `json:"shift_y,omitempty"`
+	Region  *rect         `json:"region,omitempty"`
+	Tracked *trackedLabel `json:"tracked,omitempty"`
 	*observation
 }
 
 type liveFeed struct {
 	display    *videoDisplay
+	worker     *visionWorker
 	generation uint64
 	initialCPU time.Duration
 	readOnly   bool
 	updates    chan screenUpdate
 	stopped    chan struct{}
 	stable     atomic.Pointer[observation]
+	target     atomic.Pointer[selector]
 
 	sampled, full, regional           atomic.Uint64
 	discarded, failed, moves, settled atomic.Uint64
 }
 
-func (c *controller) startLive(ctx context.Context, readOnly bool) {
-	cpu, _ := processUsage()
+func (c *controller) startLive(ctx context.Context, readOnly bool, worker *visionWorker) {
 	c.live = &liveFeed{
-		display: &c.display, generation: c.generation, initialCPU: cpu, readOnly: readOnly,
+		display: &c.display, generation: c.generation, worker: worker, readOnly: readOnly,
 		updates: make(chan screenUpdate, 1), stopped: make(chan struct{}),
 	}
+	c.live.initialCPU, _ = c.live.usage()
 	go c.live.run(ctx)
 }
 
@@ -57,12 +60,24 @@ func (l *liveFeed) stats() map[string]any {
 		"discarded": l.discarded.Load(), "failed": l.failed.Load(),
 		"moves": l.moves.Load(), "settled": l.settled.Load(),
 	}
-	if cpu, rss := processUsage(); rss > 0 {
+	if l.worker != nil {
+		stats["worker_restarts"] = l.worker.restarts.Load()
+	}
+	if cpu, rss := l.usage(); rss > 0 {
 		stats["cpu_us"] = cpu.Microseconds()
 		stats["stream_cpu_us"] = (cpu - l.initialCPU).Microseconds()
 		stats["peak_rss_bytes"] = rss
 	}
 	return stats
+}
+
+func (l *liveFeed) usage() (time.Duration, int64) {
+	cpu, peak := processUsage()
+	if l.worker != nil {
+		cpu += time.Duration(l.worker.cpu.Load())
+		peak += l.worker.peak.Load()
+	}
+	return cpu, peak
 }
 
 func processUsage() (time.Duration, int64) {
@@ -103,10 +118,12 @@ const (
 )
 
 type livePass struct {
-	screen *observation
-	band   textBand
-	moving bool
-	err    error
+	screen  *observation // nil for worker preparation, which owns no frame
+	band    textBand
+	moving  bool
+	recheck bool
+	target  *selector
+	err     error
 }
 
 // Spread the cost of previews across the stream. Leave headroom for a
@@ -130,7 +147,9 @@ type liveLoop struct {
 	shift                             int
 	travel                            int
 	budget                            previewBudget
-	busy                              bool
+	label                             *labelTrack
+	check                             *labelCheck
+	busy, needsWorker                 bool
 	done                              chan livePass
 }
 
@@ -163,6 +182,7 @@ func (p *liveLoop) sample(now time.Time) {
 			p.stable.Store(nil)
 			p.notify(screenUpdate{Phase: "stale", observation: &observation{Generation: p.generation}})
 			p.last, p.base = nil, nil
+			p.label, p.check = nil, nil
 			p.shift = 0
 		}
 		return
@@ -175,14 +195,26 @@ func (p *liveLoop) sample(now time.Time) {
 	if p.last == nil || p.busy || p.stable.Load() != nil || now.Before(p.next) {
 		return
 	}
+	if p.needsWorker {
+		// Warm the next worker independently from the observation budget.
+		// Acquire a fresh image only after its bilingual check succeeds.
+		p.busy = true
+		done, worker := p.done, p.worker
+		go func() { done <- livePass{err: worker.restart()} }()
+		return
+	}
 	moving := now.Sub(p.changed) < quietPeriod
+	target := p.target.Load()
+	band := fullScreen
+	recheck := false
 	var cpu time.Duration
 	if moving {
 		if p.readOnly || p.shift == 0 || now.Sub(p.started) < visionInterval {
 			return
 		}
-		cpu, _ = processUsage()
-		if !p.budget.available(now, cpu) {
+		cpu, _ = p.usage()
+		band, recheck = p.check.region(target, p.travel)
+		if !recheck && !p.budget.available(now, cpu) {
 			return
 		}
 	}
@@ -199,9 +231,10 @@ func (p *liveLoop) sample(now time.Time) {
 			return
 		}
 	}
-	band := fullScreen
 	if moving {
-		band = enteringBand(p.travel)
+		if !recheck {
+			band = enteringBand(p.travel)
+		}
 		p.budget = previewBudget{now, cpu}
 	} else if !p.readOnly && p.base != nil {
 		changed, diff := changes(p.base, &frame.screen)
@@ -215,21 +248,22 @@ func (p *liveLoop) sample(now time.Time) {
 		p.regional.Add(1)
 	}
 	p.next = now.Add(visionInterval)
+	p.check = nil
 	p.travel = 0
 	p.busy = true
-	// A native Vision call can finish after stop. Its retained buffer and
-	// this one completion slot outlive the loop without retaining the session.
+	// The one completion slot can outlive the loop without retaining the session.
 	done := p.done
 	readOnly := p.readOnly
+	worker := p.worker
 	go func() {
 		var err error
 		if readOnly {
 			err = frame.recognize()
 		} else {
-			err = frame.screen.recognizeLive(frame.pixels, band, moving)
+			err = worker.read(frame, band, moving && !recheck)
 		}
 		frame.release()
-		done <- livePass{&frame.screen, band, moving, err}
+		done <- livePass{screen: &frame.screen, band: band, moving: moving, recheck: recheck, target: target, err: err}
 	}()
 }
 
@@ -245,10 +279,11 @@ func (p *liveLoop) track(now time.Time, cur *observation) {
 			return
 		}
 	}
-	if prev == nil || p.stable.Swap(nil) != nil {
+	if known := p.stable.Swap(nil); prev == nil || known != nil {
 		p.started = now
 		p.announced = time.Time{}
 		p.travel = 0
+		p.label = newTrack(p.target.Load(), known, 0)
 	}
 	p.changed = now
 	p.shift = 0
@@ -259,31 +294,78 @@ func (p *liveLoop) track(now time.Time, cur *observation) {
 		p.moves.Add(1)
 		if p.travel*p.shift < 0 {
 			p.travel = 0
+			p.check = nil
 		}
 		p.travel = max(-rows, min(rows, p.travel+p.shift))
+	} else {
+		p.check = nil
+	}
+	var tracked *trackedLabel
+	if p.label != nil {
+		tracked = p.label.advance(p.target.Load(), cur, p.shift)
+		if tracked == nil {
+			p.label = nil
+			p.announced = time.Time{}
+		}
 	}
 	if now.Sub(p.announced) >= 150*time.Millisecond {
 		p.announced = now
 		box := region.region()
-		p.notify(screenUpdate{Phase: "moving", ShiftY: float64(p.shift) / rows, Region: &box, observation: cur})
+		p.notify(screenUpdate{Phase: "moving", ShiftY: float64(p.shift) / rows, Region: &box, Tracked: tracked, observation: cur})
+	}
+}
+
+func (p *liveLoop) observeLabel(pass livePass) {
+	target := p.target.Load()
+	if target == nil || target != pass.target {
+		return
+	}
+	item, err := pass.screen.unique(*target)
+	if err == errMissing {
+		// The entering band need not include a label already being tracked.
+		return
+	}
+	p.announced = time.Time{}
+	p.label, p.check = nil, nil
+	if err != nil {
+		return
+	}
+	p.label = newTrack(target, pass.screen, p.travel)
+	if p.label == nil && !pass.recheck {
+		p.check = &labelCheck{target, item.Bounds}
 	}
 }
 
 func (p *liveLoop) complete(pass livePass) {
 	p.busy = false
 	o := pass.screen
-	if p.last == nil || p.last.Width != o.Width || p.last.Height != o.Height {
+	if o == nil {
+		p.needsWorker = pass.err != nil
+		if p.needsWorker {
+			p.next = time.Now().Add(time.Second)
+		}
+		return
+	}
+	if pass.err != nil && p.worker != nil {
+		p.needsWorker = true
+		p.next = time.Time{}
+		p.budget = previewBudget{}
+	}
+	if pass.err == errStale || p.last == nil || p.last.Width != o.Width || p.last.Height != o.Height {
 		p.discarded.Add(1)
 		return
 	}
 	if pass.err != nil {
 		p.failed.Add(1)
-		p.next = time.Now().Add(time.Second)
+		p.stable.Store(nil)
+		p.base = nil
+		p.label, p.check = nil, nil
 		p.notify(screenUpdate{Phase: "unavailable", observation: &observation{Generation: p.generation}})
 		return
 	}
 	if pass.moving {
 		if time.Since(p.changed) < quietPeriod && o.fresh() {
+			p.observeLabel(pass)
 			box := pass.band.region()
 			p.notify(screenUpdate{Phase: "partial", Region: &box, observation: o})
 		} else {
@@ -317,6 +399,7 @@ func (p *liveLoop) complete(pass livePass) {
 		}
 	}
 	current.screen.Items = items
+	p.label, p.check = nil, nil
 	current.screen.Revision = p.settled.Add(1)
 	p.base = &current.screen
 	p.stable.Store(p.base)

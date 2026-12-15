@@ -55,24 +55,18 @@ func (s *imageSample) release() { C.video_image_release(s.pixels) }
 func (s *imageSample) recognize() error { return s.screen.recognize(s.pixels, nil) }
 
 func (o *observation) recognize(pixels unsafe.Pointer, png []byte) error {
-	return o.scan(pixels, png, fullScreen, C.ControlRead)
+	return o.scan(pixels, png, 0)
 }
 
-func (o *observation) recognizeLive(pixels unsafe.Pointer, band textBand, moving bool) error {
-	if moving {
-		return o.scan(pixels, nil, band, C.ControlPreview)
-	}
-	return o.scan(pixels, nil, band, C.ControlLive)
+func (s *imageSample) luma(buf []byte, width, height int) bool {
+	return C.control_grid(s.pixels, (*C.uint8_t)(unsafe.Pointer(unsafe.SliceData(buf))), C.int(width), C.int(height)) != 0
 }
 
-func (o *observation) scan(pixels unsafe.Pointer, png []byte, band textBand, mode C.int) error {
-	var source *C.uint8_t
-	if len(png) != 0 {
-		source = (*C.uint8_t)(unsafe.Pointer(&png[0]))
-	}
+func (o *observation) scan(pixels unsafe.Pointer, input []byte, lumaWidth int) error {
+	source := (*C.uint8_t)(unsafe.Pointer(unsafe.SliceData(input)))
 	var data *C.uint8_t
 	var length C.size_t
-	owner := C.control_text(pixels, source, C.size_t(len(png)), C.double(band.top), C.double(band.bottom), mode, &data, &length)
+	owner := C.control_text(pixels, source, C.size_t(len(input)), C.int(lumaWidth), &data, &length)
 	if owner == nil {
 		return errVision
 	}
@@ -84,9 +78,9 @@ func (o *observation) scan(pixels unsafe.Pointer, png []byte, band textBand, mod
 }
 
 func recognitionLanguages(live bool) []string {
-	mode := C.int(C.ControlRead)
+	var mode C.int
 	if live {
-		mode = C.ControlLive
+		mode = 1
 	}
 	names := C.control_languages(mode)
 	defer C.free(unsafe.Pointer(names))
@@ -96,19 +90,18 @@ func recognitionLanguages(live bool) []string {
 	return strings.Split(C.GoString(names), ",")
 }
 
-func checkVision() error {
-	image := imageSample{pixels: C.control_test_image()}
+func (v *visionWorker) check() error {
+	image := imageSample{pixels: C.control_test_image(), screen: observation{Width: C.ControlTestWidth, Height: C.ControlTestHeight}}
 	if image.pixels == nil {
 		return errVision
 	}
 	defer image.release()
 	for _, band := range []textBand{fullScreen, {.75, 1}} {
-		var o observation
-		if err := o.recognizeLive(image.pixels, band, band != fullScreen); err != nil {
+		if err := v.exchange(&image, band, band != fullScreen, 15*time.Second); err != nil {
 			return err
 		}
 		var text strings.Builder
-		for _, el := range o.Items {
+		for _, el := range image.screen.Items {
 			if !band.contains(el) {
 				return errVision
 			}

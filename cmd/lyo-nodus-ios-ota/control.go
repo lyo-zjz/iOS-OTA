@@ -64,48 +64,51 @@ func parseControl(args []string) (controlOptions, error) {
 	return o, nil
 }
 
-func prepareVision() (int64, error) {
-	start := time.Now()
-	if err := checkVision(); err != nil {
-		return 0, &linkcore.CodedError{Code: "recognition_failed", Message: "Vision did not read the local bilingual test image"}
-	}
-	return time.Since(start).Milliseconds(), nil
-}
-
 func control(args []string) error {
+	if len(args) == 1 && args[0] == visionWorkerFlag {
+		return serveVision(os.Stdin, os.Stdout)
+	}
 	o, err := parseControl(args)
 	if err != nil {
 		return err
 	}
-	if o.prepare {
-		elapsed, err := prepareVision()
-		if err == nil {
-			emit(map[string]any{"ok": true, "recognition_check_ms": elapsed, "live_languages": recognitionLanguages(true)})
-		}
-		return err
-	}
-	if _, err = linkcore.LoadConfig(o.profile); err != nil {
-		return err
-	}
-	// Apple can compile the model on the first request in this process.
-	// Complete that work before requesting a single pixel from the device.
-	if o.live {
-		if _, err := prepareVision(); err != nil {
+	if !o.prepare {
+		if _, err = linkcore.LoadConfig(o.profile); err != nil {
 			return err
 		}
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
+	var worker *visionWorker
+	defer func() {
+		cancel()
+		if worker != nil {
+			worker.close()
+		}
+	}()
+	var elapsed int64
+	if o.prepare || o.check || o.live {
+		// Compile and check the model before requesting any phone content.
+		start := time.Now()
+		path, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		worker = &visionWorker{ctx: ctx, path: path}
+		if err := worker.start(); err != nil {
+			return &linkcore.CodedError{Code: "recognition_failed", Message: "Vision did not read the local bilingual test image"}
+		}
+		elapsed = time.Since(start).Milliseconds()
+	}
+	if o.prepare {
+		emit(map[string]any{"ok": true, "recognition_check_ms": elapsed, "live_languages": recognitionLanguages(true)})
+		return nil
+	}
 	if o.tree {
 		ctx, stop := context.WithTimeout(ctx, 18*time.Second)
 		defer stop()
 		return callAndEmit(ctx, o.profile, linkcore.Request{Command: "tree"})
 	}
 	if o.check {
-		elapsed, err := prepareVision()
-		if err != nil {
-			return err
-		}
 		ctx, stop := context.WithTimeout(ctx, 10*time.Second)
 		defer stop()
 		return linkcore.Call(ctx, o.profile, linkcore.Request{Command: "services"}, func(r linkcore.Response) {
@@ -119,7 +122,7 @@ func control(args []string) error {
 			}
 		})
 	}
-	err = runControl(ctx, o, os.Stdin, os.Stdout)
+	err = runControl(ctx, o, os.Stdin, os.Stdout, worker)
 	if err == nil {
 		return nil
 	}
@@ -204,7 +207,7 @@ func (c *controller) consume(r linkcore.Response) error {
 	return nil
 }
 
-func runControl(parent context.Context, o controlOptions, input io.Reader, output io.Writer) error {
+func runControl(parent context.Context, o controlOptions, input io.Reader, output io.Writer, worker *visionWorker) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	c := &controller{
@@ -228,7 +231,7 @@ func runControl(parent context.Context, o controlOptions, input io.Reader, outpu
 	select {
 	case <-c.ready:
 		if o.live || o.watch {
-			c.startLive(ctx, o.watch)
+			c.startLive(ctx, o.watch, worker)
 		}
 		switch {
 		case o.read:

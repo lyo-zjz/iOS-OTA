@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.9.1`
+Document revision: `2.10.0`
 
 Revised: `2026-12-15`
 
@@ -16,14 +16,15 @@ that the presence of a particular VPN executable establishes connectivity.
 
 Control 2.13.0 adds [live observation](control.md#live-observation).
 Decode the original HEVC or H.264 access units once on the Mac. Request
-VideoToolbox hardware acceleration and query the actual decoder. Prepare
-both Vision paths with a local bi-planar buffer in the same process
-before requesting the display lease. Use one fixed accurate Vision
-revision for the live session. This keeps model selection independent of
-clipped or changing glyphs on macOS 27. From 2.13.1, explicitly assign
-the CPU to the live text request's main stage through Vision's public
-compute device API. Keep video decoding on VideoToolbox. Verify revision support and the
-bilingual sample before control. Report the available languages separately
+VideoToolbox hardware acceleration and query the actual decoder. In 2.14.0
+isolate live recognition in one child of the Control client. A failed
+Vision runtime on macOS 27 can poison all subsequent requests in a process.
+Use the same executable, private anonymous pipes and one bounded luminance
+band per request. Pass no profile, pairing, control socket or input commands
+to the child. Never expose an OCR service. Prepare both resolutions with a
+synthetic bilingual image before requesting the display lease. Keep accurate
+Vision revision 2 for its short startup and select the CPU for its main
+stage. Report the available languages separately
 from on-demand recognition. The passive watch uses that on-demand
 language set for full reads when movement settles. Hold the
 newest pixel buffer under a short lock. Compare reduced luminance outside
@@ -35,7 +36,21 @@ using accumulated process CPU time. Never delay touch for this budget. A static
 display needs no repeated recognition. Do not transcode, queue video for
 inference, write images, open a network endpoint or send input from this
 observer. A slow reader can miss intermediate notifications. Input receipts
-remain separate and ordered.
+remain separate and ordered. Charge recognition CPU to the same budget as
+decoding. A failed or timed-out worker invalidates visual evidence. Reap
+it and prepare a clean worker for the next observation without reconnecting
+to the device, replaying old pixels or changing models. End the child with
+the control session even when recognition is blocked.
+
+Control 2.14.0 can follow a single requested text label between recognition
+passes. Match a small patch on the existing luminance grid around the
+predicted vertical displacement. Compare to the original observation
+to avoid accumulating drift. Interpolate the best peak across adjacent
+rows and reject competing peaks, low contrast and missing matches.
+Recheck a unique low-confidence label once on a later full-resolution band
+under the existing request limit before allowing an estimate.
+Discard queued predictions when the target changes. A prediction cannot
+supply an actionable revision or trigger input.
 
 Only a settled reading bound to the active generation may supply a live
 visual target. Invalidate it on motion, expired evidence or recognition
