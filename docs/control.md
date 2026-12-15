@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.0.3 · 2026-12-15
+Revision 2.0.4 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -138,6 +138,18 @@ Return a clear failure when the service is absent, the frame and tree do
 not describe the same portrait screen, or the response times out.
 The direct service depends on iOS version and the developer image.
 UI tests remain the authority for application assertions.
+
+## Physical test
+
+Use the optional Control Fixture (`control-fixture`) target in
+[the test project](../testing/project.yml) for an isolated physical test.
+It has two identically labeled buttons with distinct identifiers, a reorder
+button, a throwaway text field and a secure field. It makes no network calls
+and stores no data. Build the test scheme on a signing Mac. Confirm that the
+fixture is absent before installing it. Exercise identification, reordered
+controls, timing and disposable multilingual text in this target only.
+Do not enter anything into the secure field. Remove the fixture at the end.
+This target is not part of the bridge or its installation.
 
 ## Integration references
 
