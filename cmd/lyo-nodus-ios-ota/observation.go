@@ -194,6 +194,9 @@ func (c *controller) wait(ctx context.Context, q selector, after time.Time, time
 	defer stop()
 	for {
 		o, err := c.query(ctx, q, after)
+		if err == errStale && delay(ctx, 80*time.Millisecond) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
