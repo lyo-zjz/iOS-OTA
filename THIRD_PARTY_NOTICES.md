@@ -13,7 +13,13 @@ The accessibility wire format and trait mapping are informed by the
 [iphone-cli accessibility implementation](https://github.com/HyunSeob/iphone-cli/tree/a614a2c7d4a56486157457bfe466f3c6a76b7a64/src/ax).
 The Go implementation uses the already pinned property list and DTX packages.
 
+The keyboard report format follows the MIT-licensed
+[idevice 0.1.68](https://docs.rs/idevice/0.1.68/src/idevice/services/core_device/hid.rs.html)
+implementation by Jackson Coxson.
+
 ## MIT License
+
+Copyright 2026 Jackson Coxson
 
 Copyright (c) 2026 HyunSeob
 

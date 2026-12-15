@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.0.1`
+Document revision: `2.0.2`
 
 Revised: `2026-12-15`
 
@@ -18,6 +18,12 @@ Control can also own only the touch and accessibility channels. This
 mode sends no display request, opens no media socket and requires no
 decoder. The Mac still holds one serialized input lease. Interactive
 sessions release input when stopped, even if a media operation failed.
+
+Control uses the pinned button and pasteboard encoders, with device
+connections bounded by the input session. Keyboard reports remain local
+to the verified HID service. Only typed operations cross the owner socket.
+Canceling a request releases input and gives a started clipboard transaction
+a short cleanup window. No fresh tunnel is opened to complete an action.
 
 ## Video
 

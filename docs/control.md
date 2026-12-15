@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.1.0 · 2026-12-15
+Revision 2.2.0 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -163,6 +163,37 @@ Return a clear failure when the service is absent, the frame and tree do
 not describe the same portrait screen, or the response times out.
 The direct service depends on iOS version and the developer image.
 UI tests remain the authority for application assertions.
+
+## Keys, buttons and clipboard
+
+Add `--clipboard` to a Control session only when the operator needs text
+transfer. Clipboard access is off otherwise. Plain typing and key presses
+are separate from submission. No keyboard, clipboard polling or button
+channel remains when the input operation ends.
+
+| Method | Required parameters | Scope |
+| --- | --- | --- |
+| `button` | `name` | Home, volume up, volume down, lock, action or camera control. Use `home`, `volume-up`, `volume-down`, `lock`, `action` or `camera`. |
+| `key` | `name` | A printable US keyboard key, `backspace`, `space`, `tab`, `return`, `escape`, `left`, `right`, `up` or `down`. The iPhone keyboard layout determines the result. |
+| `type` | `value` | Insert Unicode text using a temporary phone clipboard change and a paste event. Requires `--clipboard`. |
+| `clipboard.read` | None | Read plain text only on explicit request. Requires `--clipboard`. |
+| `clipboard.write` | `value` | Intentionally replace the phone clipboard with plain text. Requires `--clipboard`. |
+
+Before a key or paste, verify a single ordinary focused field over the
+paired accessibility service. Optionally bind `identifier` to that field.
+Reject password fields, unavailable focus and disabled targets. Use
+`expect` to check a visible result. No method performs passcode entry,
+dismisses consent or retries a press after a partial response.
+No text goes on the process command line. Each value is limited to
+8192 UTF-8 bytes.
+
+Typing preserves bounded clipboard items with their original inline
+representations. If an item cannot be saved, leave it untouched and
+decline the paste. Verify the temporary text before pressing paste. Only
+restore while the temporary copy is still current. Report restoration
+separately from input dispatch. A competing clipboard change must win.
+Do not use this feature for sensitive data. Neither the installed daemon
+nor local history automatically saves text or contents from the clipboard.
 
 ## Physical test
 
