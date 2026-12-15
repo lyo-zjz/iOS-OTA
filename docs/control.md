@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.2.1 · 2026-12-15
+Revision 2.3.0 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -71,7 +71,9 @@ page, find one visible label before requesting a tap.
 Prefer stable identifiers when available. Read accessibility descriptions
 on demand. Vision processes current decoded frames on the Mac independently
 of the accessibility service. Retain only bounded recent results. A pending
-or failed tree fetch cannot supply a previous page's identifiers. Preserve the
+or failed tree fetch cannot supply a previous page's identifiers.
+Observation waits may repeat a read until the evidence deadline. Only a
+read can repeat. No verification error dispatches the operation again. Preserve the
 source and frame or observation time on each reading. Reject ambiguous targets
 and stale targets. Never include secure control values.
 
@@ -151,9 +153,13 @@ case-sensitive. Labels use the same exact text rules as Vision. For example,
 {"jsonrpc":"2.0","id":5,"method":"find","params":{"label":"Voice","role":"button"}}
 ~~~
 
-Each request opens a short-lived accessibility connection over the current
-authenticated tunnel. Assemble a single initial result and its matching
-additional attributes. Do not reuse an old dump after acting. Limit the
+A read queries the frontmost application through a short-lived accessibility
+connection on the current authenticated tunnel. Resolve the display in
+logical points. Ask the phone which application owns a point in its content
+area, obtain its current root, request a bounded descendant snapshot and
+check that the same application still owns that point. Match replies to the
+request and root. Ignore asynchronous notifications and reject incomplete
+snapshots. Do not reuse an old observation after acting. Limit the
 output to visible, reachable controls with normalized bounds. Keep the
 control hierarchy using per-reading indexes. No raw device archive, process
 ID, field value or password content enters the reply. A disabled, password
@@ -221,6 +227,10 @@ inspection before taking any new action. The fixture has no real recipient
 or social account. An input test never authorizes live messaging.
 
 ## Integration references
+
+- [ipb](https://github.com/ipbtools/ipb/blob/8c227a10710dad479852aa0203de729fed57471b/Sources/ipb_ax.py)
+  demonstrates foreground selection and direct application snapshots on
+  iOS 27. Application snapshots and touch commands have independent receipts.
 
 - [iphone-cli](https://github.com/HyunSeob/iphone-cli/blob/a614a2c7d4a56486157457bfe466f3c6a76b7a64/README.md)
   uses USB or LAN lockdown as well as a verified RemotePairing route over VPN.

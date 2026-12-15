@@ -17,7 +17,12 @@ The keyboard report format follows the MIT-licensed
 [idevice 0.1.68](https://docs.rs/idevice/0.1.68/src/idevice/services/core_device/hid.rs.html)
 implementation by Jackson Coxson.
 
+The direct accessibility snapshot request uses the protocol mapping
+documented by [ipb](https://github.com/ipbtools/ipb/tree/8c227a10710dad479852aa0203de729fed57471b).
+
 ## MIT License
+
+Copyright (c) 2026 Borealin and ipbtools contributors
 
 Copyright 2026 Jackson Coxson
 
