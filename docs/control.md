@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.0.0 · 2026-12-15
+Revision 2.0.1 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -80,6 +80,37 @@ verified outcomes and uncertain outcomes. Never retry input on a dropped
 response or resume it on a new generation. End capture on stop, closure,
 duration expiry or session loss. Release held input before closing the inner
 services. Stop screen sharing before opening the microphone or camera.
+
+## Visual operations
+
+Use exact visible text with surrounding whitespace removed. Matching ignores
+case and repeated spaces. Coordinates are normalized from the top left. A
+reading contains the generation, frame number, reception time, dimensions
+and items with labels, confidence and bounds. Vision uses English and both
+written forms of Chinese. Recognition uses the latest frame and never queues
+a video backlog. Watch emits changes and does not write images.
+
+| Method | Parameters |
+| --- | --- |
+| `read` | No arguments. Read a fresh frame. |
+| `find` | `text` returns all matching observations, including duplicates. |
+| `wait` | `text` and optional `timeout_ms` wait for a unique match. |
+| `tap` | One `text` or one `point` such as `[0.5,0.4]`. |
+| `swipe` | `from`, `to` and `duration_ms` use the same bounds as Swipe. |
+| `frame` | `output` is a new absolute PNG path on this Mac. |
+| `stop` | No arguments. Release this client. |
+
+For a tap or swipe add `expect` with a text selector and optional
+`timeout_ms` on the action. Verification waits up to five seconds by
+default, or 100 through 15000 milliseconds when specified. If the target
+was already present, the requested transition is ambiguous. Do not act.
+An unverified input remains `sent`. A lost response or verification timeout
+returns `unknown`. A rejected request is `not_sent`. Only `done` with
+`verified` confirms the requested postcondition. Use a distinct string or
+integer ID per request. The interactive client accepts up to 4096 requests
+and 64 KiB per request. It emits a `ready` notification on the first
+decoded frame. The terminal can contain private screen contents. Pipe it
+only to a trusted local consumer.
 
 ## Integration references
 
