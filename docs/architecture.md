@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.9.0`
+Document revision: `2.9.1`
 
 Revised: `2026-12-15`
 
@@ -20,7 +20,9 @@ VideoToolbox hardware acceleration and query the actual decoder. Prepare
 both Vision paths with a local bi-planar buffer in the same process
 before requesting the display lease. Use one fixed accurate Vision
 revision for the live session. This keeps model selection independent of
-clipped or changing glyphs on macOS 27. Verify revision support and the
+clipped or changing glyphs on macOS 27. From 2.13.1, explicitly assign
+the CPU to the live text request's main stage through Vision's public
+compute device API. Keep video decoding on VideoToolbox. Verify revision support and the
 bilingual sample before control. Report the available languages separately
 from on-demand recognition. The passive watch uses that on-demand
 language set for full reads when movement settles. Hold the

@@ -1,7 +1,7 @@
 package main
 
 /*
-#cgo LDFLAGS: -framework Vision -framework CoreText
+#cgo LDFLAGS: -framework Vision -framework CoreText -framework CoreML
 #include <stdlib.h>
 #include "video.h"
 */

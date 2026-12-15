@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <CoreML/CoreML.h>
 #import <Vision/Vision.h>
 #import <VideoToolbox/VideoToolbox.h>
 #import <CoreText/CoreText.h>
@@ -30,6 +31,16 @@ static VNRecognizeTextRequest *textRequest(BOOL live) {
         const NSUInteger liveRevision = 2;
         if (![VNRecognizeTextRequest.supportedRevisions containsIndex:liveRevision]) return nil;
         request.revision = liveRevision;
+        // Request the advertised CPU for this bounded recognition pass.
+        // VideoToolbox independently chooses the video decoder.
+        NSArray *devices = [request supportedComputeStageDevicesAndReturnError:NULL][VNComputeStageMain];
+        for (id<MLComputeDeviceProtocol> device in devices) {
+            if ([device isKindOfClass:MLCPUComputeDevice.class]) {
+                [request setComputeDevice:device forComputeStage:VNComputeStageMain];
+                break;
+            }
+        }
+        if (![request computeDeviceForComputeStage:VNComputeStageMain]) return nil;
     } else {
         request.automaticallyDetectsLanguage = YES;
     }

@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.13.0 · 2026-12-15
+Revision 2.13.1 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -138,7 +138,8 @@ selection in `hardware_decode` (`null` when unavailable). These counters do
 not measure the phone, the bridge or separate system processes.
 Send `stop` to end the operation. The client chooses every action.
 
-Live recognition uses Vision's accurate revision 2 for predictable model
+Live recognition selects the CPU for the main recognition stage and
+uses Vision's accurate revision 2 for predictable model
 startup on macOS 27. Apple has deprecated this revision. Control requires
 the system to advertise it and pass the local test before opening a live session. On the
 tested M4 it supports Simplified Chinese, Traditional Chinese, English,
