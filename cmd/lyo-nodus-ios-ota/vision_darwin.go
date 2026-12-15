@@ -78,11 +78,10 @@ func (o *observation) scan(pixels unsafe.Pointer, input []byte, lumaWidth int) e
 }
 
 func recognitionLanguages(live bool) []string {
-	var mode C.int
 	if live {
-		mode = 1
+		return []string{"zh-Hans", "zh-Hant", "en-US", "ja-JP"}
 	}
-	names := C.control_languages(mode)
+	names := C.control_languages()
 	defer C.free(unsafe.Pointer(names))
 	if names == nil || *names == 0 {
 		return nil

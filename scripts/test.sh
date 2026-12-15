@@ -25,4 +25,5 @@ module_cache="${cache_directory}/go-mod"
 )
 
 "${candidate_binary}" version
+"${candidate_binary}" control --prepare
 printf 'Lyo Nodus iOS OTA tests passed\n'

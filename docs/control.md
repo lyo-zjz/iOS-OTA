@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.14.0 · 2026-12-15
+Revision 2.15.0 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -26,7 +26,7 @@ validates the phone identity without starting media, reading the screen or
 sending input. Control first recognizes a fixed local test image in Chinese
 and English. The installer runs `"$OTA" control --prepare` to verify and
 warm this model without a profile or a phone. For managed deployments
-run `--check` with the profile to validate both Vision and services. A new executable can incur model compilation time. An advertised service still needs an actual operation to prove
+run `--check` with the profile to validate live recognition and services. A new executable can incur model preparation time. An advertised service still needs an actual operation to prove
 that it works. A cold pairing listener can coexist with a working session.
 The doctor distinguishes the configured endpoint from an authenticated
 round trip. The network client need not expose the Tailscale command line.
@@ -76,7 +76,7 @@ page, find one visible label before requesting a tap.
 ~~~
 
 Prefer stable identifiers when available. Read accessibility descriptions
-on demand. Vision processes current decoded frames on the Mac independently
+on demand. Screen recognition processes current decoded frames on the Mac independently
 of the accessibility service. Retain only bounded recent results. A pending
 or failed tree fetch cannot supply a previous page's identifiers.
 Observation waits may repeat a read until the evidence deadline. Only a
@@ -103,7 +103,7 @@ may contain personal information.
 Before opening the stream, the live client exercises full
 and scrolling recognition on a local bilingual video buffer. The first
 run after a new installation or cache
-eviction can take time to compile Apple's recognition model. That time
+eviction can take time to prepare the Core ML models. That time
 does not consume the device lease or capture duration.
 
 After `ready`, use the newest notification. Each `settled` state includes
@@ -164,13 +164,19 @@ unavailable). `worker_restarts` counts worker restart attempts. These counters
 exclude the phone, the bridge and independent system processes.
 Send `stop` to end the operation. The client chooses every action.
 
-Live recognition selects the CPU for Vision's main recognition stage.
-It uses accurate revision 2 for short startup times on macOS 27. Apple
-has deprecated this revision. Control requires system support and a passing
-local bilingual test. `control --prepare` reports the languages advertised
-by Vision. On the tested M4 these are Simplified Chinese, Traditional
-Chinese, English, French, Italian, German, Spanish and Brazilian Portuguese.
-The on-demand reader and read-only watch retain automatic language detection.
+Control 2.15.0 uses [PP-OCRv5 Mobile](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec)
+for live recognition. Core ML runs the detector and text reader locally
+on the CPU and GPU. `control --prepare` checks the live models and reports
+Simplified Chinese, Traditional Chinese, English and Japanese. Accented Latin
+letters can be misread. The on-demand reader and read-only watch use Apple
+Vision with automatic language detection. A `vision` source identifies
+visual evidence in the protocol regardless of the recognition engine.
+
+The build downloads the pinned model resources once and compiles them under
+`control/pp-ocrv5-mobile` in the [runtime root](architecture.md).
+Keep that directory with the installation. No model download occurs when
+starting a session. An incomplete model installation fails the local check
+before the client requests phone access.
 
 Control runs one private recognition process for the live session. Only a
 luminance band passes through its local pipe. A worker error or a two-second
@@ -182,10 +188,14 @@ Control processes the video in memory. It samples new pictures up to 20
 times per second and limits recognition to one request at a time with at
 most four starts per second. During vertical movement it sizes a partial
 read to the newly exposed rows and spaces reads by the CPU time used by
-the whole client. A label recheck takes priority over the next preview,
+the whole client. The budget can defer a new preview for up to half a second.
+This limit excludes recognition time, scheduling and network delays.
+A label recheck takes priority over the next preview,
 within the same four-start limit. Preview recognition uses a smaller luminance image and
 the same language settings as full-resolution, settled text. Motion detection continues
-while recognition is delayed.
+while recognition is delayed. The detector and text reader share the
+sample that triggered the read. Each settled result and visual action
+is checked against the latest pixels.
 Settled reads take priority. The client's actual CPU usage can vary.
 Control skips unchanged images, recognizes local
 changes in padded bands and reads the whole screen after a transition.
@@ -199,14 +209,15 @@ keyboard stays a touch. Clipboard access still requires `--clipboard`.
 
 ### Local video check
 
+The normal `./scripts/test.sh` run includes the offline model check.
 Build with `./scripts/build.sh`, then run the following in a shell from
 the checkout on an Apple silicon Mac. The optional integration test uses
 Control Fixture to generate a synthetic portrait list with Chinese and
 English labels, a row edit and a scroll. The 30 FPS scene includes three
 seconds of movement and the 60 FPS scene includes twelve. It streams HEVC
 into the built CLI through a private test socket. It checks English and
-Chinese labels visible only during the long scroll, checks motion estimates
-against the rendered position, then verifies
+Chinese labels visible only during the long scroll, measures discovery
+delays for 35 passing rows and checks motion estimates against the rendered position, then verifies
 rejection of an obsolete selection and a
 single receipt for the current selection against that same test socket.
 A separate recovery case suspends and then terminates test workers during

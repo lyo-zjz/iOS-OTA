@@ -14,7 +14,11 @@ void *video_jpeg(void *, const uint8_t **, size_t *);
 void video_data_release(void *);
 enum { ControlTestWidth = 864, ControlTestHeight = 1536 };
 void *control_test_image(void);
-char *control_languages(int);
+char *control_languages(void);
+#ifdef __OBJC__
+@class NSArray;
+NSArray *control_live_lines(const uint8_t *, int, int);
+#endif
 int control_grid(void *, uint8_t *, int, int);
 void *control_text(void *, const uint8_t *, size_t, int, const uint8_t **, size_t *);
 

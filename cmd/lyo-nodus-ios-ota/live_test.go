@@ -59,7 +59,8 @@ func TestMotionReadBudget(t *testing.T) {
 	b := previewBudget{last: now, cpu: time.Second}
 	if b.available(now.Add(300*time.Millisecond), time.Second+80*time.Millisecond) ||
 		!b.available(now.Add(600*time.Millisecond), time.Second+80*time.Millisecond) ||
-		!b.available(now.Add(2*time.Second), 2*time.Second) {
+		b.available(now.Add(499*time.Millisecond), 2*time.Second) ||
+		!b.available(now.Add(500*time.Millisecond), 2*time.Second) {
 		t.Fatal("incorrect CPU pacing")
 	}
 	top, bottom := enteringBand(15), enteringBand(-16)

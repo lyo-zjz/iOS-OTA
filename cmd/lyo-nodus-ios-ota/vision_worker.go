@@ -8,14 +8,17 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/zjz-connect/ios-ota/internal/linkcore"
 )
 
-// Vision can keep failing in one process after an engine error. Give one
-// live session one local worker. It never opens a profile or a display.
+// One process owns the live session's model state and scratch space.
+// It never opens a profile or a display.
 const visionWorkerFlag = "--vision-worker"
 
 type visionReply struct {
@@ -77,7 +80,20 @@ type visionWorker struct {
 }
 
 func (v *visionWorker) start() error {
-	cmd := exec.CommandContext(v.ctx, v.path, "control", visionWorkerFlag)
+	path, err := filepath.Abs(v.path)
+	if err != nil {
+		return err
+	}
+	root := os.Getenv("LYO_NODUS_IOS_OTA_RUNTIME_ROOT")
+	if root == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		root = filepath.Join(home, "Library", "Application Support", linkcore.ServiceName)
+	}
+	cmd := exec.CommandContext(v.ctx, path, "control", visionWorkerFlag)
+	cmd.Dir = filepath.Join(root, "control", "pp-ocrv5-mobile")
 	cmd.Env = []string{"HOME=" + os.Getenv("HOME"), "TMPDIR=" + os.TempDir()}
 	in, err := cmd.StdinPipe()
 	if err != nil {

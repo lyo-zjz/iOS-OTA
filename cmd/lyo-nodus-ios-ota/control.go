@@ -27,7 +27,7 @@ func parseControl(args []string) (controlOptions, error) {
 	f := flag.NewFlagSet("control", flag.ContinueOnError)
 	f.StringVar(&o.profile, "profile", "", "owner-only iOS OTA profile")
 	f.DurationVar(&o.duration, "duration", 5*time.Minute, "maximum session length, 1s to 30m")
-	f.BoolVar(&o.prepare, "prepare", false, "prepare local Vision without a phone or profile")
+	f.BoolVar(&o.prepare, "prepare", false, "check live recognition without a phone or profile")
 	f.BoolVar(&o.check, "check", false, "check authenticated service discovery without reading the screen")
 	f.BoolVar(&o.keyboard, "keyboard", false, "attach a temporary keyboard at the start of the session")
 	f.BoolVar(&o.clipboard, "clipboard", false, "allow explicit Unicode paste and clipboard requests")
@@ -95,7 +95,7 @@ func control(args []string) error {
 		}
 		worker = &visionWorker{ctx: ctx, path: path}
 		if err := worker.start(); err != nil {
-			return &linkcore.CodedError{Code: "recognition_failed", Message: "Vision did not read the local bilingual test image"}
+			return &linkcore.CodedError{Code: "recognition_failed", Message: "Control could not load PP-OCRv5 Mobile or read the local bilingual sample"}
 		}
 		elapsed = time.Since(start).Milliseconds()
 	}

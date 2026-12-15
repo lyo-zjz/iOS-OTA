@@ -33,6 +33,18 @@ Copyright 2026 Anchor Browser
 
 This product includes software developed at Anchor Browser.
 
+## PP-OCRv5 Mobile
+
+Control 2.15.0 downloads the [Core ML conversion](https://github.com/gsdali/coreml-paddleocr/tree/2a574c0a2397b9e7b3e7427083f91096d22c0f43)
+of the PaddleOCR mobile detection and recognition models and the
+[PaddleOCR character dictionary](https://github.com/PaddlePaddle/PaddleOCR/blob/5cf92330404ea5860077b488557bdce2268e980e/ppocr/utils/dict/ppocrv5_dict.txt).
+The build compiles the converted models with Apple's Core ML compiler.
+The [Apache License 2.0](#apache-license-20) applies to these resources.
+
+PaddleOCR
+Copyright 2020-present PaddlePaddle Authors
+Licensed under the Apache License, Version 2.0
+
 ## MIT License
 
 Copyright (c) 2026 Borealin and ipbtools contributors

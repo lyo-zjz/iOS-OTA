@@ -1,5 +1,4 @@
 #import <Foundation/Foundation.h>
-#import <CoreML/CoreML.h>
 #import <Vision/Vision.h>
 #import <VideoToolbox/VideoToolbox.h>
 #import <CoreText/CoreText.h>
@@ -21,102 +20,71 @@ int control_grid(void *buffer, uint8_t *out, int width, int height) {
     return status == kvImageNoError;
 }
 
-// Don't switch script models as clipped glyphs scroll through a live band.
-// The on-demand reader can spend time detecting the language.
-static VNRecognizeTextRequest *textRequest(BOOL live) {
+// The on-demand reader and passive watch retain Vision's automatic
+// script selection. The live worker loads a fixed Core ML model pair.
+static VNRecognizeTextRequest *textRequest(void) {
     VNRecognizeTextRequest *request = [[[VNRecognizeTextRequest alloc] init] autorelease];
     request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
-    if (live) {
-        // Revision 3 can spend several seconds recompiling even when warm.
-        const NSUInteger liveRevision = 2;
-        if (![VNRecognizeTextRequest.supportedRevisions containsIndex:liveRevision]) return nil;
-        request.revision = liveRevision;
-        // Request the advertised CPU for this bounded recognition pass.
-        // VideoToolbox independently chooses the video decoder.
-        NSArray *devices = [request supportedComputeStageDevicesAndReturnError:NULL][VNComputeStageMain];
-        for (id<MLComputeDeviceProtocol> device in devices) {
-            if ([device isKindOfClass:MLCPUComputeDevice.class]) {
-                [request setComputeDevice:device forComputeStage:VNComputeStageMain];
-                break;
-            }
-        }
-        if (![[request computeDeviceForComputeStage:VNComputeStageMain] isKindOfClass:MLCPUComputeDevice.class]) return nil;
-    }
-    request.automaticallyDetectsLanguage = !live;
+    request.automaticallyDetectsLanguage = YES;
     request.usesLanguageCorrection = NO;
     return request;
 }
 
-static NSArray<NSString *> *supportedLanguages(BOOL live) {
-    static NSArray<NSString *> *languages[2];
-    static dispatch_once_t once[2];
-    dispatch_once(&once[live], ^{
-        VNRecognizeTextRequest *request = textRequest(live);
-        NSArray *available = [request supportedRecognitionLanguagesAndReturnError:NULL];
+static NSArray<NSString *> *supportedLanguages(void) {
+    static NSArray<NSString *> *languages;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSArray *available = [textRequest() supportedRecognitionLanguagesAndReturnError:NULL];
         NSMutableOrderedSet *order = [NSMutableOrderedSet orderedSet];
         for (NSString *lang in @[@"zh-Hans", @"zh-Hant", @"en-US"]) {
             if ([available containsObject:lang]) [order addObject:lang];
         }
         if (available) [order addObjectsFromArray:available];
-        languages[live] = [order.array copy];
+        languages = [order.array copy];
     });
-    return languages[live];
+    return languages;
 }
 
-char *control_languages(int live) {
+char *control_languages(void) {
     @autoreleasepool {
-        return strdup([supportedLanguages(live != 0) componentsJoinedByString:@","].UTF8String);
+        return strdup([supportedLanguages() componentsJoinedByString:@","].UTF8String);
     }
 }
 
-// The worker receives only the requested rows. A CGImage must never
-// retain a pointer into the Go reader's reusable input buffer.
-static CGImageRef lumaImage(const uint8_t *pixels, size_t count, size_t w) {
-    if (!pixels || !w || !count || count % w) return NULL;
-    size_t h = count / w;
-    NSData *gray = [NSData dataWithBytes:pixels length:count];
-    CGDataProviderRef source = CGDataProviderCreateWithCFData((CFDataRef)gray);
-    CGColorSpaceRef space = CGColorSpaceCreateDeviceGray();
-    CGImageRef result = CGImageCreate(w, h, 8, 8, w, space, (CGBitmapInfo)kCGImageAlphaNone,
-                                     source, NULL, false, kCGRenderingIntentDefault);
-    CGColorSpaceRelease(space);
-    CGDataProviderRelease(source);
-    return result;
+static NSArray *visionLines(void *buffer, const uint8_t *input, size_t count) {
+    VNRecognizeTextRequest *request = textRequest();
+    if (!request || !supportedLanguages().count) return nil;
+    request.recognitionLanguages = supportedLanguages();
+    VNImageRequestHandler *handler;
+    if (buffer) {
+        handler = [[[VNImageRequestHandler alloc] initWithCVPixelBuffer:(CVPixelBufferRef)buffer options:@{}] autorelease];
+    } else {
+        if (!input || !count) return nil;
+        NSData *image = [NSData dataWithBytes:input length:count];
+        handler = [[[VNImageRequestHandler alloc] initWithData:image options:@{}] autorelease];
+    }
+    if (![handler performRequests:@[request] error:NULL]) return nil;
+    NSMutableArray *lines = [NSMutableArray array];
+    for (VNRecognizedTextObservation *observation in request.results) {
+        VNRecognizedText *candidate = [observation topCandidates:1].firstObject;
+        if (!candidate.string.length || candidate.string.length > 2048) continue;
+        CGRect box = CGRectIntersection(observation.boundingBox, CGRectMake(0,0,1,1));
+        if (CGRectIsEmpty(box)) continue;
+        double y = 1 - CGRectGetMaxY(box);
+        double h = box.size.height;
+        [lines addObject:@{@"text": candidate.string, @"confidence": @(candidate.confidence),
+            @"bounds": @[@(box.origin.x), @(y), @(box.size.width), @(h)]}];
+        if (lines.count >= 512) break;
+    }
+    return lines;
 }
 
 void *control_text(void *buffer, const uint8_t *input, size_t count, int lumaWidth,
                    const uint8_t **bytes, size_t *length) {
     @autoreleasepool {
-        BOOL live = lumaWidth > 0;
-        VNRecognizeTextRequest *request = textRequest(live);
-        if (!request || !supportedLanguages(live).count) return NULL;
-        request.recognitionLanguages = supportedLanguages(live);
-        VNImageRequestHandler *handler;
-        if (live) {
-            CGImageRef image = lumaImage(input, count, lumaWidth);
-            if (!image) return NULL;
-            handler = [[[VNImageRequestHandler alloc] initWithCGImage:image options:@{}] autorelease];
-            CGImageRelease(image);
-        } else if (buffer) {
-            handler = [[[VNImageRequestHandler alloc] initWithCVPixelBuffer:(CVPixelBufferRef)buffer options:@{}] autorelease];
-        } else {
-            if (!input || !count) return NULL;
-            NSData *image = [NSData dataWithBytes:input length:count];
-            handler = [[[VNImageRequestHandler alloc] initWithData:image options:@{}] autorelease];
-        }
-        if (![handler performRequests:@[request] error:NULL]) return NULL;
-        NSMutableArray *lines = [NSMutableArray array];
-        for (VNRecognizedTextObservation *observation in request.results) {
-            VNRecognizedText *candidate = [observation topCandidates:1].firstObject;
-            if (!candidate.string.length || candidate.string.length > 2048) continue;
-            CGRect box = CGRectIntersection(observation.boundingBox, CGRectMake(0,0,1,1));
-            if (CGRectIsEmpty(box)) continue;
-            double y = 1 - CGRectGetMaxY(box);
-            double h = box.size.height;
-            [lines addObject:@{@"text": candidate.string, @"confidence": @(candidate.confidence),
-                @"bounds": @[@(box.origin.x), @(y), @(box.size.width), @(h)]}];
-            if (lines.count >= 512) break;
-        }
+        NSArray *lines = lumaWidth ? control_live_lines(input, lumaWidth, (int)(count / lumaWidth))
+                                   : visionLines(buffer, input, count);
+        if (!lines) return NULL;
         NSData *data = [NSJSONSerialization dataWithJSONObject:lines options:0 error:NULL];
         if (!data || data.length > (1 << 20)) return NULL;
         *bytes = data.bytes;

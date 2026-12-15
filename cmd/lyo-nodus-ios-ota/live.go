@@ -127,7 +127,7 @@ type livePass struct {
 }
 
 // Spread the cost of previews across the stream. Leave headroom for a
-// settled read and input. Never wait more than two seconds on this budget.
+// settled read and input. A busy decoder cannot starve the incoming rows.
 type previewBudget struct {
 	last time.Time
 	cpu  time.Duration
@@ -135,7 +135,7 @@ type previewBudget struct {
 
 func (b previewBudget) available(now time.Time, cpu time.Duration) bool {
 	elapsed := now.Sub(b.last)
-	return elapsed >= 2*time.Second || (cpu-b.cpu)*7 <= elapsed
+	return elapsed >= 500*time.Millisecond || (cpu-b.cpu)*7 <= elapsed
 }
 
 // Only the observation loop mutates this state. Recognition cannot block
@@ -175,6 +175,11 @@ func (p *liveLoop) sample(now time.Time) {
 	var seq uint64
 	if p.last != nil {
 		seq = p.last.Frame
+		// A quiet screen can stop producing pictures. Resample it when the
+		// settled read becomes due, even if only a sender report arrived.
+		if !p.busy && !p.needsWorker && p.stable.Load() == nil && !now.Before(p.next) && now.Sub(p.changed) >= quietPeriod {
+			seq = 0
+		}
 	}
 	s, err := p.display.sampleAfter(p.generation, seq)
 	if err != nil {
@@ -188,9 +193,15 @@ func (p *liveLoop) sample(now time.Time) {
 		return
 	}
 	if s != nil {
-		p.sampled.Add(1)
-		p.track(now, &s.screen)
-		s.release()
+		defer func() {
+			if s != nil {
+				s.release()
+			}
+		}()
+		if p.last == nil || p.last.Frame != s.screen.Frame {
+			p.sampled.Add(1)
+			p.track(now, &s.screen)
+		}
 	}
 	if p.last == nil || p.busy || p.stable.Load() != nil || now.Before(p.next) {
 		return
@@ -201,6 +212,9 @@ func (p *liveLoop) sample(now time.Time) {
 		p.busy = true
 		done, worker := p.done, p.worker
 		go func() { done <- livePass{err: worker.restart()} }()
+		return
+	}
+	if s == nil {
 		return
 	}
 	moving := now.Sub(p.changed) < quietPeriod
@@ -219,18 +233,11 @@ func (p *liveLoop) sample(now time.Time) {
 		}
 	}
 
-	// Acquire pixels only for the one pass that can start now. Check the
-	// source again to avoid treating a newly arriving transition as settled.
-	frame, err := p.display.sample(p.generation)
-	if err != nil {
-		return
-	}
-	if frame.screen.Frame != p.last.Frame {
-		if _, diff := changes(p.last, &frame.screen); diff {
-			frame.release()
-			return
-		}
-	}
+	// Transfer the sampled pixel buffer once. Copy the observation because
+	// a notification can still reference it while recognition adds text.
+	// The settled result and every new input recheck the latest picture.
+	frame := *s
+	s = nil
 	if moving {
 		if !recheck {
 			band = enteringBand(p.travel)
@@ -260,7 +267,7 @@ func (p *liveLoop) sample(now time.Time) {
 		if readOnly {
 			err = frame.recognize()
 		} else {
-			err = worker.read(frame, band, moving && !recheck)
+			err = worker.read(&frame, band, moving && !recheck)
 		}
 		frame.release()
 		done <- livePass{screen: &frame.screen, band: band, moving: moving, recheck: recheck, target: target, err: err}

@@ -13,7 +13,8 @@ In one physical-device demo an agent installed Instagram from the App Store over
 [Control](docs/control.md) runs on your Mac. Receive [live screen changes](docs/control.md#live-observation)
 while controlling the phone over a single agent connection. Interact with a [live browser
 view](docs/control.md#local-browser), inspect accessible controls without
-video, or use Vision to read the screen and verify actions. Compare session
+video, or use Vision for on-demand reads. Control 2.15.0 uses PP-OCRv5 Mobile
+on the Mac to read and follow text in the live video. Compare session
 IDs across network changes to distinguish a surviving connection from a new one.
 
 | Capability | What comes back from the phone |
@@ -34,9 +35,13 @@ The first connection needs the iPhone on Wi-Fi and both devices on the same Tail
 
 ## Setup
 
-Use an Apple-silicon Mac with Xcode Command Line Tools, an iPhone with Developer Mode enabled, and Tailscale on both devices. Xcode and a valid development signing identity are needed to build your own apps and test runners.
+Use an Apple-silicon Mac with Xcode and its command line tools including
+`coremlcompiler`, an iPhone with Developer Mode enabled, and Tailscale
+on both devices. A development signing identity is needed to build your own apps and test runners.
 
-1. Build the CLI from the checkout. The build script downloads the pinned Go toolchain and applies the repository’s patch to `go-ios`. Run these commands in the same shell.
+1. Build the CLI from the checkout. The build downloads the pinned Go toolchain,
+   applies the repository’s patch to `go-ios` and prepares the [local OCR models](docs/control.md#live-observation)
+   under the runtime root. Run these commands in the same shell.
 
    ```sh
    git clone https://github.com/lyo-zjz/iOS-OTA.git
@@ -116,7 +121,9 @@ Run these against an active bridge. Substitute your own signed build, bundle ID 
   --app-id com.example.YourApp --duration 30s
 ```
 
-For development, run `./scripts/test.sh` on an Apple-silicon Mac. It checks the pinned dependency, runs Go tests and race detection, and finishes with `go vet`. [Architecture](docs/architecture.md) · [Capture, XCTest and diagnostics](docs/remote-capture.md) · [License](LICENSE)
+For development, run `./scripts/test.sh` on an Apple-silicon Mac. It checks the
+pinned dependencies, runs the Go tests, race detector and `go vet`, then
+checks local bilingual recognition without using a phone. [Architecture](docs/architecture.md) · [Capture, XCTest and diagnostics](docs/remote-capture.md) · [License](LICENSE)
 
 [Launch and verify an app](docs/control.md#launch-and-verify) in the same
 session used for gestures, text entry and inspections. This avoids launching
@@ -124,7 +131,7 @@ a diagnostic sampler just to open an app.
 
 ## 中文
 
-[Control](docs/control.md) 在 Mac 上运行命令。[`--live`](docs/control.md#live-observation) 在同一会话中持续识别画面变化并接收操作，直接使用已解码的视频流。也可在[本机浏览器](docs/control.md#local-browser)操作手机、直接读取控件，或用 Vision 识别画面并核对操作结果。
+[Control](docs/control.md) 在 Mac 上运行命令。[`--live`](docs/control.md#live-observation) 使用本地 PP-OCRv5 Mobile 模型，从已解码的视频中识别文字、跟踪滚动位置，同时接收操作。首次构建需要 Xcode 的 `coremlcompiler`，运行时请保留模型目录。也可在[本机浏览器](docs/control.md#local-browser)操作手机、直接读取控件，或用 Vision 按需读屏。
 跨网时可比较前后两次的会话 ID，确认手机继续使用原来的连接。
 
 [Video](docs/remote-capture.md#video) 按需接收 iPhone 的原生画面流。使用 `--preview` 在 Mac 上查看和操作，使用 `--control` 在终端读取当前帧和发送手势。使用麦克风或相机前请先结束画面共享。

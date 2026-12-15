@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.10.0`
+Document revision: `2.11.0`
 
 Revised: `2026-12-15`
 
@@ -16,23 +16,33 @@ that the presence of a particular VPN executable establishes connectivity.
 
 Control 2.13.0 adds [live observation](control.md#live-observation).
 Decode the original HEVC or H.264 access units once on the Mac. Request
-VideoToolbox hardware acceleration and query the actual decoder. In 2.14.0
-isolate live recognition in one child of the Control client. A failed
-Vision runtime on macOS 27 can poison all subsequent requests in a process.
+VideoToolbox hardware acceleration and query the actual decoder.
+Isolate live recognition in one child of the Control client.
 Use the same executable, private anonymous pipes and one bounded luminance
 band per request. Pass no profile, pairing, control socket or input commands
 to the child. Never expose an OCR service. Prepare both resolutions with a
-synthetic bilingual image before requesting the display lease. Keep accurate
-Vision revision 2 for its short startup and select the CPU for its main
-stage. Report the available languages separately
+synthetic bilingual image before requesting the display lease.
+
+Control 2.15.0 replaces the live Vision requests with PP-OCRv5 Mobile
+to avoid repeated model allocation failures on macOS 27. Load one detector
+and one recognizer per worker using Core ML on CPU and GPU. Resize the
+luminance band into the detector's 960-square input. Group connected
+probability regions, expand each text line, recognize its 48-by-320 crop
+and collapse repeated CTC symbols. Translate line bounds back to the
+original screen. Use the same live models for motion and rest. Report
+the available languages separately
 from on-demand recognition. The passive watch uses that on-demand
 language set for full reads when movement settles. Hold the
 newest pixel buffer under a short lock. Compare reduced luminance outside
 that lock. Estimate vertical displacement between pictures, coalesce changes
-and let one Vision worker inspect the latest relevant pixels. Include a
+and transfer the same retained buffer to the recognition worker when due.
+Keep the observation immutable for concurrent notifications. A newer frame
+can arrive while computing motion. Verify against it before publishing a
+settled result or sending input. Include a
 margin for fixed bars in the entering strip. Scale the luminance plane
 for previews only, without encoding an intermediate file. Pace moving reads
-using accumulated process CPU time. Never delay touch for this budget. A static
+using accumulated process CPU time with at most 500 ms of spacing from
+this budget. Never delay touch for this budget. A static
 display needs no repeated recognition. Do not transcode, queue video for
 inference, write images, open a network endpoint or send input from this
 observer. A slow reader can miss intermediate notifications. Input receipts
@@ -92,7 +102,7 @@ can be active. Use the luma plane for the screen-change grid. Scale the
 preview independently of the recognition input. Slow inspection must
 not pause video decoding. An independent local Vision request can overlap
 the input receipt. Never let two requests own the paired service reply slot.
-The installer prepares Vision on a static local image before replacing
+The installer checks live recognition on a static local image before replacing
 an executable. Closing the viewer ends the operation and leaves the outer tunnel alone.
 
 Control can alternatively serve one local RFB viewer. A private
@@ -385,7 +395,14 @@ The component name is also the runtime identity:
 - per-user LaunchAgent and plist basename: `lyo-nodus-ios-ota`;
 - default runtime root: `~/Library/Application Support/Lyo Nodus iOS OTA/`;
 - explicit runtime-root override: `LYO_NODUS_IOS_OTA_RUNTIME_ROOT`;
+- local live recognition assets: `control/pp-ocrv5-mobile/` inside the runtime root;
 - installed executable: `~/.local/bin/lyo-nodus-ios-ota`.
+
+The build verifies pinned downloads of the two [Core ML model packages](https://github.com/gsdali/coreml-paddleocr/tree/2a574c0a2397b9e7b3e7427083f91096d22c0f43)
+and the matching PaddleOCR dictionary. Compile the packages locally using
+`coremlcompiler` and publish the complete resource directory together.
+Keep the upstream license and notice with the models. The worker receives
+the resource location independently of the phone profile.
 
 Follow the existing Lyo Nodus App Server Override pattern: one ordinary signed
 executable, one same-slug plist/Label, and the canonical human name in service

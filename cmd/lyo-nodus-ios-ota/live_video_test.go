@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -279,6 +280,7 @@ func replayLive(t *testing.T, dir string, fps, travel int, clip []byte) {
 	var revision uint64
 	var first, scrolling, chinese, sent, stopped bool
 	partial := 0
+	delays := make(map[int]float64)
 	predictions := 0
 	var worst float64
 	moving, final, reported := false, false, false
@@ -317,6 +319,9 @@ func replayLive(t *testing.T, dir string, fps, travel int, clip []byte) {
 			if p.Phase == "partial" {
 				partial++
 				for _, item := range p.Items {
+					if travel >= 12 {
+						measureRow(delays, item, msg.at.Sub(start), float64(p.Frame-1)/float64(fps))
+					}
 					if strings.EqualFold(item.Text, "Harbor") {
 						scrolling = true
 					}
@@ -430,10 +435,60 @@ func replayLive(t *testing.T, dir string, fps, travel int, clip []byte) {
 	t.Logf("stream %.1f%% of one core, combined peak RSS %.1f MiB, elapsed %v", streamCPU/float64(elapsed.Microseconds())*100, float64(peak)/(1<<20), elapsed)
 	t.Logf("partial observations %d, transient labels %v/%v, sent %v, stopped %v", partial, scrolling, chinese, sent, stopped)
 	t.Logf("motion estimates %d, worst error %.2f%% of height", predictions, worst*100)
+	if travel >= 12 {
+		values := make([]float64, 0, len(delays))
+		for _, d := range delays {
+			values = append(values, d)
+		}
+		slices.Sort(values)
+		if len(values) > 0 {
+			t.Logf("rows %d/35, first observation median %.0f ms, p95 %.0f ms", len(values), values[len(values)/2], values[(95*len(values)-1)/100])
+		}
+		if len(values) != 35 {
+			t.Error("missed a passing row")
+		}
+	}
 	if predictions < 2 || worst > .02 {
 		t.Error("lost or inaccurate track")
 	}
 	if !moving || !final || !reported || len(saw) != 6 || !sent || !stopped || partial == 0 || travel >= 12 && (!scrolling || !chinese) {
 		t.Fatalf("scroll=%v current=%v stats=%v labels=%v", moving, final, reported, saw)
 	}
+}
+
+// Control Fixture moves four 213-pixel rows per second after six seconds.
+// Time each complete label from its baseline clearing the bottom clip by
+// 11 pixels to delivery on stdout. Require both its name and its position.
+func measureRow(delays map[int]float64, item element, received time.Duration, frameSeconds float64) {
+	name := strings.ReplaceAll(item.Text, " ", "")
+	var row int
+	switch name {
+	case "Harbor":
+		row = 28
+	case "日历":
+		row = 34
+	default:
+		if !strings.HasPrefix(name, "Project") {
+			return
+		}
+		index, err := strconv.Atoi(strings.TrimPrefix(name, "Project"))
+		if err != nil {
+			return
+		}
+		row = index - 100
+		if row == 28 || row == 34 {
+			return
+		}
+	}
+	if _, seen := delays[row]; seen || row < 15 || row > 49 {
+		return
+	}
+	baseline := float64(397 + row*213)
+	expected := (baseline - 22 - 852*(frameSeconds-6)) / 2896
+	center := item.Bounds[1] + item.Bounds[3]/2
+	if center < expected-.02 || center > expected+.02 {
+		return
+	}
+	arrival := 6 + (baseline-(2896-126-11))/852
+	delays[row] = 1000 * max(0, received.Seconds()-arrival)
 }
