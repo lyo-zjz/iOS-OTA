@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.0.4 · 2026-12-15
+Revision 2.0.5 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -144,8 +144,11 @@ UI tests remain the authority for application assertions.
 Use the optional Control Fixture (`control-fixture`) target in
 [the test project](../testing/project.yml) for an isolated physical test.
 It has two identically labeled buttons with distinct identifiers, a reorder
-button, a throwaway text field and a secure field. It makes no network calls
-and stores no data. Build the test scheme on a signing Mac. Confirm that the
+button, a throwaway text field and a secure field. It displays the current path reported by
+Network.framework to distinguish Wi-Fi, cellular, mixed and other paths.
+This is an observation, never a network switch. A VPN can obscure the
+underlying interface. The fixture makes no outgoing requests, reads no
+network names and stores no data. Build the test scheme on a signing Mac. Confirm that the
 fixture is absent before installing it. Exercise identification, reordered
 controls, timing and disposable multilingual text in this target only.
 Do not enter anything into the secure field. Remove the fixture at the end.
