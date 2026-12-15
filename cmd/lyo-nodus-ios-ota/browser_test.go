@@ -95,7 +95,7 @@ func TestViewerBoundaries(t *testing.T) {
 	if err = websocket.Message.Send(client, "painted"); err != nil {
 		t.Fatal(err)
 	}
-	if err = websocket.Message.Send(client, `{"method":"tap","frame":6,"params":{"point":[0.5,0.5]},"id":1}`); err != nil {
+	if err = websocket.Message.Send(client, `{"method":"touch.down","frame":6,"params":{"point":[0.5,0.5]},"id":1}`); err != nil {
 		t.Fatal(err)
 	}
 	var r rpcReply

@@ -11,6 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/danielpaulus/go-ios/ios"
 	"github.com/danielpaulus/go-ios/ios/xpc"
 )
 
@@ -283,4 +284,109 @@ func TestTouchServiceLifetime(t *testing.T) {
 			t.Fatal("service discovery exceeded its deadline")
 		}
 	})
+}
+
+func TestStreamingTouchTracksEachChangeAndLiftsOnce(t *testing.T) {
+	for _, mode := range []string{"up", "stop", "timeout", "interleave", "failed"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				stream := &touchStream{}
+				ctx, cancel := context.WithCancelCause(t.Context())
+				defer cancel(nil)
+				in := make(chan VideoAction, 1)
+				type observedTouch struct {
+					input *InputResult
+					count int
+					last  []byte
+				}
+				got := make(chan observedTouch, 3)
+				done := make(chan error, 1)
+				if mode == "failed" {
+					stream.onWrite = func(count int) error {
+						if count == 2 {
+							return errors.New("lost write")
+						}
+						return nil
+					}
+				}
+				go func() {
+					done <- serveInput(ctx, ios.DeviceEntry{}, VideoRequest{}, in, func(r Response) error {
+						n := len(stream.messages)
+						var last []byte
+						if n > 0 {
+							if send, ok := stream.messages[n-1]["send"].(map[string]any); ok {
+								last = send["_0"].([]byte)
+							}
+						}
+						got <- observedTouch{r.Input, n, last}
+						return nil
+					}, stream, 4)
+				}()
+				in <- VideoAction{Action: "touch.down", Point: []float64{0.1, 0.5}}
+				if r := <-got; r.input == nil || r.input.Outcome != "sent" || r.count != 1 {
+					t.Fatal("no immediate down")
+				}
+				in <- VideoAction{Action: "touch.move", Point: []float64{0.8, 0.5}}
+				if mode != "failed" {
+					r := <-got
+					if r.input == nil || r.count != 2 {
+						t.Fatal("no move before lift")
+					}
+					raw := r.last
+					if raw[3] != 0xc2 || binary.LittleEndian.Uint16(raw[4:]) != 52428 {
+						t.Fatal("wrong intermediate position")
+					}
+				}
+				switch mode {
+				case "up":
+					in <- VideoAction{Action: "touch.up", Point: []float64{0.1, 0.5}}
+					<-got
+					close(in)
+				case "stop":
+					cancel(errEndVideo)
+				case "interleave":
+					in <- VideoAction{Action: "button", Name: "home"}
+				}
+				err := <-done
+				if (mode == "timeout" || mode == "interleave" || mode == "failed") != (err != nil) {
+					t.Fatalf("wrong result %v", err)
+				}
+				reports := stream.messages
+				n := len(reports)
+				if n < 4 || reports[n-1]["resetGestureState"] == nil {
+					t.Fatal("no final reset")
+				}
+				if raw := reports[n-2]["send"].(map[string]any)["_0"].([]byte); raw[3] != 2 {
+					t.Fatal("missing lift")
+				}
+				lifts := 0
+				for _, m := range reports[:n-1] {
+					if m["send"].(map[string]any)["_0"].([]byte)[3] == 2 {
+						lifts++
+					}
+				}
+				if lifts != 1 {
+					t.Fatal("replayed release")
+				}
+			})
+		})
+	}
+}
+
+func TestTouchBoundary(t *testing.T) {
+	for _, a := range []VideoAction{
+		{Action: "touch.down", Point: []float64{1, 0}, Name: "home"},
+		{Action: "touch.move", Point: []float64{2, 1}},
+		{Action: "touch.up", Point: []float64{0}},
+		{Action: "touch.down", Point: []float64{0, 1}, Value: "x"},
+		{Action: "touch.down", Point: []float64{0, 1}, To: []float64{0.5, 0.5}},
+	} {
+		if a.Validate() == nil {
+			t.Fatalf("accepted %v", a)
+		}
+	}
+	finger := contact{conn: &touchStream{}}
+	if err := finger.update(t.Context(), VideoAction{Action: "touch.up", Point: []float64{1, 1}}); err == nil {
+		t.Fatal("lift without contact")
+	}
 }

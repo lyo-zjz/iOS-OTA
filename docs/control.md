@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.8.0 · 2026-12-15
+Revision 2.9.0 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -117,6 +117,26 @@ integer ID per request. The interactive client accepts up to 4096 requests
 and 64 KiB per request. It emits a `ready` notification on the first
 decoded frame. The terminal can contain private screen contents. Pipe it
 only to a trusted local consumer.
+
+## Live pointer
+
+The interactive terminal, local browser, VNC and Mac preview support
+one continuous contact. Press to touch immediately. Move to follow a
+curved path or hold still for a long press. Release to lift. There is no
+second playback pass. While the contact is active, only its continuation
+or stopping is allowed. Wait for a receipt between terminal requests.
+
+~~~json
+{"jsonrpc":"2.0","id":1,"method":"touch.down","params":{"point":[0.5,0.7]}}
+{"jsonrpc":"2.0","id":2,"method":"touch.move","params":{"point":[0.4,0.5]}}
+{"jsonrpc":"2.0","id":3,"method":"touch.up","params":{"point":[0.4,0.3]}}
+~~~
+
+These calls report dispatch. Check the resulting screen independently.
+An interrupted stroke may already have had an effect. Closing the
+client, timing out at ten seconds or losing the connection ends the
+contact. Release and reset are attempted while the transport is still
+available. Use `swipe` when the path and duration are known beforehand.
 
 ## Local browser
 
@@ -310,7 +330,7 @@ This target is not part of the bridge or its installation.
 
 ### Chat rehearsal
 
-Control Fixture 1.3.0 (4) has a disposable composer. Its Send control
+Control Fixture 1.4.0 (5) has a disposable composer. Its Send control
 only appends text in local memory. Use `draft` to select the ordinary
 field. Type a unique message, check the echo and enabled `send` control,
 tap it once, then check for the new message, one increment in the local
@@ -325,6 +345,14 @@ starting a display operation. Direct native control remains separate.
 Display shutdown only targets this client's media identifiers and checks
 the current session list. Treat an uncertain stop as unconfirmed. A new
 view does not stop streams owned by another Mac.
+
+### Live pointer rehearsal
+
+Start on the center of `position`, move right, pause and return to
+the center before lifting. The fixture reports its current value and
+peak in `progress`. A peak above the final value distinguishes a real
+intermediate change from a tap at the final position. It also reports
+whether the slider is still tracking after the client disconnects.
 
 ### Audio rehearsal
 

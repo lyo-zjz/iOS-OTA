@@ -257,6 +257,29 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 		return map[string]any{"frame": f, "image_bytes": n}, nil
 	case "key", "button", "type", "clipboard.read", "clipboard.write":
 		return c.input(ctx, r)
+	case "touch.down", "touch.move", "touch.up":
+		var p struct {
+			Point []float64 `json:"point"`
+		}
+		if !strictObject(r.Params, &p) {
+			return nil, errParams
+		}
+		a := linkcore.VideoAction{Action: r.Method, Point: p.Point}
+		if a.Validate() != nil {
+			return nil, errParams
+		}
+		if !c.native && a.Action == "touch.down" {
+			sample, err := c.display.sample(c.generation)
+			if err != nil {
+				return nil, err
+			}
+			sample.release()
+		}
+		reply, err := c.exchange(ctx, a)
+		if err != nil || reply.Input == nil {
+			return actionResult{Outcome: "unknown", Reason: "receipt_unavailable"}, nil
+		}
+		return reply.Input, nil
 	case "tap", "swipe":
 		return c.perform(ctx, r)
 	default:

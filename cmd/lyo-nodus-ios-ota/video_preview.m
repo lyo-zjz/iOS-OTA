@@ -7,13 +7,14 @@
     CVImageBufferRef latest;
     CGSize pixels;
     uintptr_t controls;
-    NSPoint start;
-    NSTimeInterval began;
+    NSPoint lastPosition;
+    BOOL touching;
     BOOL closed;
 }
 - (instancetype)initWithControls:(uintptr_t)handle;
 - (void)present:(CVImageBufferRef)image;
 - (void)finish;
+- (void)lift;
 @end
 
 @implementation VideoPreview
@@ -57,7 +58,7 @@
     CGSize size = CGSizeMake(CVPixelBufferGetWidth(image),CVPixelBufferGetHeight(image));
     if (!CGSizeEqualToSize(size,pixels)) {
         pixels = size;
-        began = 0;
+        [self lift];
         NSWindow *window = self.window;
         NSRect screen = (window.screen ?: NSScreen.mainScreen).visibleFrame;
         CGFloat scale = MIN(1.0, MIN(NSWidth(screen)/size.width,NSHeight(screen)/size.height)*0.82);
@@ -95,21 +96,36 @@
 }
 
 - (void)mouseDown:(NSEvent *)event {
-    began = [self pointForEvent:event into:&start] ? event.timestamp : 0;
+    if ([self pointForEvent:event into:&lastPosition]) {
+        touching = YES;
+        videoContact(controls,lastPosition.x,lastPosition.y,1);
+    }
+}
+
+- (void)mouseDragged:(NSEvent *)event {
+    if (!touching) return;
+    if ([self pointForEvent:event into:&lastPosition])
+        videoContact(controls,lastPosition.x,lastPosition.y,2);
+    else [self lift];
 }
 
 - (void)mouseUp:(NSEvent *)event {
-    NSTimeInterval elapsed = event.timestamp-began;
-    NSPoint end;
-    if (began && elapsed>=0 && elapsed<=10 && [self pointForEvent:event into:&end]) {
-        videoGesture(controls,start.x,start.y,end.x,end.y,(int)round(elapsed*1000));
-    }
-    began = 0;
+    if (touching) [self pointForEvent:event into:&lastPosition];
+    [self lift];
+}
+
+- (void)lift {
+    if (touching && !closed) videoContact(controls,lastPosition.x,lastPosition.y,3);
+    touching = NO;
+}
+
+- (void)windowDidResignKey:(NSNotification *)notification {
+    [self lift];
 }
 
 - (void)windowWillClose:(NSNotification *)notification {
     @synchronized (self) {
-        if (!closed) videoGesture(controls,0,0,0,0,-1);
+        if (!closed) videoContact(controls,0,0,-1);
         closed = YES;
     }
 }

@@ -4,6 +4,9 @@ import SwiftUI
 
 @main
 struct ControlFixture: App {
+    @State private var position = 50.0
+    @State private var peak = 50.0
+    @State private var tracking = false
     @State private var swapped = false
     @State private var selection = "Ready"
     @State private var draft = ""
@@ -30,6 +33,18 @@ struct ControlFixture: App {
                         }
                         .accessibilityIdentifier(title.lowercased())
                     }
+                }
+                Section {
+                    Slider(value: $position, in: 0...100, step: 1) { editing in
+                        tracking = editing
+                        if editing { peak = position }
+                    }
+                    .onChange(of: position) { _, value in peak = max(peak, value) }
+                    .accessibilityLabel("Position")
+                    .accessibilityIdentifier("position")
+                    Text("\(tracking ? "Tracking" : "Released") \(Int(position)) Peak \(Int(peak))")
+                        .monospacedDigit()
+                        .accessibilityIdentifier("progress")
                 }
                 Section("Local Chat") {
                     ForEach(messages.enumerated(), id: \.offset) { index, message in
@@ -88,16 +103,18 @@ struct ControlFixture: App {
 private final class Tone {
     private(set) var title = "Tone"
     private var plays = 0
-    private let engine = AVAudioEngine()
+    @ObservationIgnored private lazy var engine: AVAudioEngine? = {
+        let audio = AVAudioEngine()
+        audio.attach(player)
+        do {
+            try audio.connectNode(player, to: audio.mainMixerNode, format: AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
+        } catch { return nil }
+        return audio
+    }()
     private let player = AVAudioPlayerNode()
 
-    init() {
-        engine.attach(player)
-        engine.connect(player, to: engine.mainMixerNode, format: AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
-    }
-
     func play() {
-        guard !engine.isRunning,
+        guard let engine, !engine.isRunning,
               let buffer = AVAudioPCMBuffer(pcmFormat: player.outputFormat(forBus: 0), frameCapacity: 19200),
               let samples = buffer.floatChannelData?[0] else { return }
         buffer.frameLength = buffer.frameCapacity
@@ -118,14 +135,21 @@ private final class Tone {
         }
         player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, self.title == "Playing" else { return }
                 self.player.stop()
-                self.engine.stop()
+                self.engine?.stop()
                 try? AVAudioSession.sharedInstance().setActive(false)
                 self.plays += 1
                 self.title = "Played \(self.plays)"
             }
         }
-        player.play()
+        do {
+            try player.playAudio()
+        } catch {
+            player.stop()
+            engine.stop()
+            try? session.setActive(false)
+            title = "Playback failed"
+        }
     }
 }

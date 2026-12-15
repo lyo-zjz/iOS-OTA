@@ -128,11 +128,11 @@ type viewerAction struct {
 func parseBrowserAction(data []byte, next uint64) (viewerAction, error) {
 	var a viewerAction
 	if !utf8.Valid(data) || jsonValue(json.NewDecoder(bytes.NewReader(data)), 0) != nil || !strictObject(data, &a) ||
-		a.ID != next || a.Frame == 0 || next > 4096 {
+		a.ID != next || a.Frame == 0 || next > 1<<20 {
 		return a, errParams
 	}
 	switch a.Method {
-	case "read", "tree", "tap", "swipe", "button", "key", "type":
+	case "read", "tree", "touch.down", "touch.move", "touch.up", "button", "key", "type":
 		return a, nil
 	}
 	return a, errMethod
@@ -142,6 +142,8 @@ func (c *controller) viewerAction(ctx context.Context, a viewerAction, shown *ob
 	r := rpcReply{Version: "2.0", ID: json.RawMessage(strconv.FormatUint(a.ID, 10))}
 	var err error
 	switch {
+	case a.Method == "touch.move" || a.Method == "touch.up":
+		r.Result, err = c.execute(ctx, rpcRequest{Method: a.Method, Params: a.Params})
 	case shown == nil || a.Frame != shown.Frame:
 		err = errStale
 	case a.Method == "tree" || a.Method == "read":
@@ -164,14 +166,11 @@ func (c *controller) viewerAction(ctx context.Context, a viewerAction, shown *ob
 }
 
 func viewerTarget(a viewerAction) rect {
-	var p struct{ Point, From []float64 }
-	if (a.Method != "tap" && a.Method != "swipe") || json.Unmarshal(a.Params, &p) != nil {
+	var p struct{ Point []float64 }
+	if a.Method != "touch.down" || json.Unmarshal(a.Params, &p) != nil {
 		return rect{}
 	}
 	point := p.Point
-	if a.Method == "swipe" {
-		point = p.From
-	}
 	if len(point) != 2 || point[0] < 0 || point[0] > 1 || point[1] < 0 || point[1] > 1 {
 		return rect{}
 	}

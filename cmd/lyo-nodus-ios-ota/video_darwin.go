@@ -9,7 +9,6 @@ import "C"
 import (
 	"errors"
 	"fmt"
-	"math"
 	"os"
 	"runtime"
 	"runtime/cgo"
@@ -88,7 +87,7 @@ func (v *videoDisplay) confirm(stats *linkcore.VideoStats) error {
 func (v *videoDisplay) portrait() bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.decoder != nil && v.width > 0 && v.width < v.height
+	return v.decoder != nil && v.width > 0 && v.width < v.height && (fresh(v.last.ReceivedAt, time.Now()) || fresh(v.confirmed, time.Now()))
 }
 
 func (v *videoDisplay) snapshot(path string) (linkcore.VideoFrame, int, error) {
@@ -145,18 +144,13 @@ func (v *videoClient) show(run func() error) error {
 	return <-result
 }
 
-func previewAction(x, y, u, w float64, ms int) linkcore.VideoAction {
-	if ms < 0 {
-		return linkcore.VideoAction{Action: "stop"}
-	}
-	if math.Hypot(x-u, y-w) < 0.008 {
-		return linkcore.VideoAction{Action: "tap", Point: []float64{x, y}}
-	}
-	return linkcore.VideoAction{Action: "swipe", From: []float64{x, y}, To: []float64{u, w}, DurationMS: max(ms, 50)}
-}
-
-//export videoGesture
-func videoGesture(id C.uintptr_t, x, y, u, w C.double, ms C.int) {
+//export videoContact
+func videoContact(id C.uintptr_t, x, y C.double, phase C.int) {
 	v := cgo.Handle(id).Value().(*videoClient)
-	v.dispatch(previewAction(float64(x), float64(y), float64(u), float64(w), int(ms)))
+	if phase < 1 || phase > 3 {
+		v.stop()
+		return
+	}
+	action := [...]string{"touch.down", "touch.move", "touch.up"}[phase-1]
+	v.dispatch(linkcore.VideoAction{Action: action, Point: []float64{float64(x), float64(y)}})
 }

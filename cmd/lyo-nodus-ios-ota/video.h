@@ -21,4 +21,4 @@ void video_preview_present(void *, void *);
 void video_preview_run(void *);
 void video_preview_finish(void *);
 void video_preview_destroy(void *);
-extern void videoGesture(uintptr_t, double, double, double, double, int);
+extern void videoContact(uintptr_t, double, double, int);

@@ -20,24 +20,19 @@ import (
 
 func TestVNCGesture(t *testing.T) {
 	var d pointerDrag
-	point := func(x, y uint16, mask uint8) rfb.PointerEvent { return rfb.PointerEvent{X: x, Y: y, Mask: mask} }
 	now := time.Now()
-	press := point(2, 3, 1)
-	for _, v := range []struct {
-		up     rfb.PointerEvent
-		age    time.Duration
+	for _, ev := range []struct {
+		mask   uint8
+		x      uint16
+		ms     int
 		method string
 	}{
-		{point(3, 5, 0), time.Millisecond, "tap"},
-		{point(25, 12, 0), 300 * time.Millisecond, "swipe"},
-		{point(60, 82, 0), 2 * time.Second, ""},
-		{point(2, 3, 0), 3 * time.Second, ""},
-		{point(6, 8, 4), 10 * time.Millisecond, ""},
+		{1, 2, 0, "touch.down"}, {1, 3, 1, ""}, {1, 15, 20, "touch.move"}, {0, 21, 21, "touch.up"}, {0, 21, 22, ""},
+		{1, 11, 50, "touch.down"}, {1, 120, 60, "touch.up"}, {1, 12, 80, ""}, {0, 22, 81, ""},
 	} {
-		d.pointer(press, 60, 82, now)
-		method, _ := d.pointer(v.up, 60, 82, now.Add(v.age))
-		if method != v.method {
-			t.Fatalf("unexpected %q", method)
+		method, _ := d.pointer(rfb.PointerEvent{Mask: ev.mask, X: ev.x, Y: 3}, 60, 82, now.Add(time.Duration(ev.ms)*time.Millisecond))
+		if method != ev.method {
+			t.Fatalf("unexpected %q at %d", method, ev.ms)
 		}
 	}
 	if viewerKey(0xFFE1) != "" || viewerKey(0xFF08) != "backspace" || viewerKey('K') != "K" {
@@ -137,19 +132,20 @@ func TestPrivateRFB(t *testing.T) {
 	send(4, 1, 0, 0, 0, 0, 0, 65)
 	send(5, 1, 0, 12, 0, 20)
 	send(5, 0, 0, 12, 0, 20)
-	select {
-	case a := <-c.actions:
-		if a.Action != "tap" {
-			t.Fatalf("unexpected action %s", a.Action)
+	for _, method := range []string{"touch.down", "touch.up"} {
+		select {
+		case a := <-c.actions:
+			if a.Action != method {
+				t.Fatalf("unexpected action %s", a.Action)
+			}
+			c.receipts <- linkcore.Response{Generation: 1, Event: "control_reply", OK: true, Input: &linkcore.InputResult{Outcome: "sent", At: time.Now()}}
+		case <-ctx.Done():
+			t.Fatalf("missing %s", method)
 		}
-		now := time.Now()
-		c.receipts <- linkcore.Response{Generation: 1, Swipe: &linkcore.SwipeReceipt{ReleasedAt: &now}}
-	case <-ctx.Done():
-		t.Fatal("no tap")
-	}
-	var received struct{ Result actionResult }
-	if err = decoder.Decode(&received); err != nil || received.Result.Outcome != "sent" {
-		t.Fatal("missing dispatch receipt")
+		var received struct{ Result actionResult }
+		if err = decoder.Decode(&received); err != nil || received.Result.Outcome != "sent" {
+			t.Fatal("missing dispatch receipt")
+		}
 	}
 	conn.Close()
 	select {

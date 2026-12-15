@@ -54,15 +54,17 @@ func videoOptions(args []string) (string, linkcore.VideoRequest, bool, error) {
 }
 
 type videoClient struct {
-	display  videoDisplay
-	actions  chan linkcore.VideoAction
-	stop     context.CancelFunc
-	busy     atomic.Bool
-	ended    atomic.Bool
-	start    time.Time
-	decoded  uint64
-	reported bool
-	output   sync.Mutex
+	display    videoDisplay
+	actions    chan linkcore.VideoAction
+	stop       context.CancelFunc
+	contact    sync.Mutex
+	busy, held bool
+	queued     *linkcore.VideoAction
+	ended      atomic.Bool
+	start      time.Time
+	decoded    uint64
+	reported   bool
+	output     sync.Mutex
 }
 
 func (v *videoClient) log(event any) {
@@ -82,20 +84,43 @@ func (v *videoClient) dispatch(action linkcore.VideoAction) {
 		v.stop()
 		return
 	}
-	if !v.display.portrait() {
+	v.contact.Lock()
+	defer v.contact.Unlock()
+	continuing := action.Action == "touch.move" || action.Action == "touch.up"
+	if continuing != v.held || (!continuing && !v.display.portrait()) {
 		v.rejected("video_not_ready")
 		return
 	}
-	if !v.busy.CompareAndSwap(false, true) {
-		v.rejected("video_gesture_pending")
+	if v.busy {
+		if !continuing {
+			v.rejected("video_gesture_pending")
+			return
+		}
+		v.queued = &action
+		if action.Action == "touch.up" {
+			v.held = false
+		}
 		return
 	}
-	select {
-	case v.actions <- action:
-	default:
-		v.busy.Store(false)
-		v.rejected("video_gesture_pending")
+	if action.Action == "touch.down" {
+		v.held = true
 	}
+	if action.Action == "touch.up" {
+		v.held = false
+	}
+	v.busy = true
+	v.actions <- action
+}
+
+func (v *videoClient) dispatched() {
+	v.contact.Lock()
+	defer v.contact.Unlock()
+	if v.queued == nil {
+		v.busy = false
+		return
+	}
+	v.actions <- *v.queued
+	v.queued = nil
 }
 
 type videoCommand struct {
@@ -115,7 +140,7 @@ func parseVideoCommand(line []byte) (videoCommand, error) {
 			return command, errors.New("frame needs one new local PNG path")
 		}
 	} else if command.Output != "" || bytes.Contains(line, []byte("null")) || command.Validate() != nil {
-		return command, errors.New("expected normalized tap, swipe or stop")
+		return command, errors.New("expected a normalized gesture or stop")
 	}
 	return command, nil
 }
@@ -175,8 +200,8 @@ func (v *videoClient) consume(r linkcore.Response) error {
 		}
 		return nil
 	}
-	if r.Event == "video_gesture" {
-		v.busy.Store(false)
+	if r.Event == "video_gesture" || r.Event == "control_reply" {
+		v.dispatched()
 	}
 	if r.Final {
 		v.reported = !r.OK

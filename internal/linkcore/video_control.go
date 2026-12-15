@@ -44,9 +44,23 @@ type VideoAction struct {
 	DurationMS int       `json:"duration_ms,omitempty"`
 }
 
+func (a VideoAction) IsTouch() bool {
+	switch a.Action {
+	case "touch.down", "touch.move", "touch.up":
+		return true
+	}
+	return false
+}
+
 func (a VideoAction) Validate() error {
 	if a.Identifier != "" || a.Name != "" || a.Value != "" {
 		return errInvalidInput
+	}
+	if a.IsTouch() {
+		if !validPoint(a.Point) || a.From != nil || a.To != nil || a.DurationMS != 0 {
+			return errInvalidInput
+		}
+		return nil
 	}
 	_, err := a.gesture()
 	return err

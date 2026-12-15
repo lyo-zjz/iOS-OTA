@@ -7,7 +7,6 @@ import (
 	"errors"
 	"image/jpeg"
 	"io"
-	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -68,33 +67,38 @@ func (c *controller) serveVNC(ctx context.Context, out *json.Encoder, keyboard b
 }
 
 type pointerDrag struct {
-	start time.Time
-	from  []float64
+	pressed, skip bool
+	last          []float64
+	moved         time.Time
 }
 
+// The transition into button one starts contact immediately. Coalesce
+// high-rate motion. Leaving the image ends contact at the last known point.
 func (d *pointerDrag) pointer(p rfb.PointerEvent, w, h uint16, now time.Time) (string, any) {
-	if p.X >= w || p.Y >= h || p.Mask > 1 {
-		d.from = nil
+	enabled := p.Mask == 1 && p.X < w && p.Y < h
+	if d.skip {
+		d.skip = p.Mask != 0
 		return "", nil
 	}
-	point := []float64{(float64(p.X) + 0.5) / float64(w), (float64(p.Y) + 0.5) / float64(h)}
-	if p.Mask == 1 {
-		if d.from == nil {
-			d.start = now
-			d.from = point
+	if !enabled && !d.pressed {
+		return "", nil
+	}
+	if p.X < w && p.Y < h {
+		d.last = []float64{(float64(p.X) + 0.5) / float64(w), (float64(p.Y) + 0.5) / float64(h)}
+	}
+	method := "touch.down"
+	if !enabled {
+		d.skip = p.Mask != 0
+		method = "touch.up"
+	} else if d.pressed {
+		if now.Sub(d.moved) < time.Second/120 {
+			return "", nil
 		}
-		return "", nil
+		method = "touch.move"
 	}
-	from := d.from
-	d.from = nil
-	ms := now.Sub(d.start).Milliseconds()
-	if from == nil || ms < 0 || ms > 1800 {
-		return "", nil
-	}
-	if math.Hypot((from[0]-point[0])*float64(w), (from[1]-point[1])*float64(h)) < 6 {
-		return "tap", map[string]any{"point": point}
-	}
-	return "swipe", map[string]any{"from": from, "to": point, "duration_ms": max(50, ms)}
+	d.pressed = enabled
+	d.moved = now
+	return method, map[string]any{"point": d.last}
 }
 
 func viewerKey(sym uint32) string {
@@ -230,7 +234,7 @@ func (c *controller) remoteFramebuffer(parent context.Context, conn net.Conn, ou
 			case rfb.PointerEvent:
 				method, params = drag.pointer(m, width, height, time.Now())
 			case rfb.KeyEvent:
-				if keyboard && m.Down {
+				if keyboard && m.Down && !drag.pressed {
 					if name := viewerKey(m.Keysym); name != "" {
 						method, params = "key", map[string]string{"name": name}
 					}
@@ -240,10 +244,13 @@ func (c *controller) remoteFramebuffer(parent context.Context, conn net.Conn, ou
 				continue
 			}
 			id++
-			if id > 4096 {
+			if id > 1<<20 {
 				return errors.New("request_limit")
 			}
 			if shown == nil || result != nil {
+				if drag.pressed {
+					drag = pointerDrag{skip: true}
+				}
 				if err = out.Encode(map[string]any{"id": id, "outcome": "not_sent", "reason": "viewer_not_ready"}); err != nil {
 					return err
 				}
@@ -254,6 +261,18 @@ func (c *controller) remoteFramebuffer(parent context.Context, conn net.Conn, ou
 				return err
 			}
 			action := viewerAction{ID: id, Frame: shown.Frame, Method: method, Params: raw}
+			if method != "key" {
+				reply := c.viewerAction(ctx, action, shown)
+				if reply.Error != nil && drag.pressed {
+					drag = pointerDrag{skip: true}
+				}
+				if method != "touch.move" || reply.Error != nil {
+					if err = out.Encode(reply); err != nil {
+						return err
+					}
+				}
+				continue
+			}
 			result = make(chan rpcReply, 1)
 			go func(screen *observation, reply chan<- rpcReply) { reply <- c.viewerAction(ctx, action, screen) }(shown, result)
 		case <-tick.C:

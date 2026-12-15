@@ -15,7 +15,7 @@ socket.onopen = () => { socket.send(key); key = ""; };
 function status(text, active) {
   get("status").textContent = text;
   document.body.toggleAttribute("data-live", active);
-  controls.forEach(button => button.disabled = !active || !!pending || (!!reading && button.dataset.inspect === "read"));
+  controls.forEach(button => button.disabled = !active || !!pending || !!start || (!!reading && button.dataset.inspect === "read"));
 }
 function clearInspector() {
   get("items").replaceChildren();
@@ -123,6 +123,15 @@ socket.onmessage = event => {
   const elapsed = Math.round(performance.now() - request.time) + " ms";
   const error = msg.error?.message || msg.result?.reason;
   const receipt = get("receipt");
+  if (request.method.startsWith("touch.")) {
+    if (error) start = null;
+    else if (request.method !== "touch.up") {
+      pump();
+      return;
+    } else {
+      start = null;
+    }
+  }
   receipt.toggleAttribute("data-error", !!error || msg.result?.clipboard_restored === false);
   if (error) {
     receipt.textContent = (msg.error?.outcome === "not_sent" ? "Not sent" : "Result unknown") + " · " + error.replaceAll("_", " ");
@@ -137,12 +146,13 @@ socket.onmessage = event => {
 };
 
 function act(method, params = {}) {
-  if (pending || !active() || (reading && method === "read")) return;
+  const stroke = method.startsWith("touch.");
+  if (pending || (!stroke && (start || !active())) || (reading && method === "read")) return;
   const request = {method, id:++id, time:performance.now(), original:params.value};
   if (method === "read") reading = request;
   else pending = request;
-  clearInspector();
-  get("receipt").textContent = (method === "tree" || method === "read") ? "Reading…" : "Sending…";
+  if (!stroke || method === "touch.down") clearInspector();
+  get("receipt").textContent = stroke ? "Touching…" : (method === "tree" || method === "read") ? "Reading…" : "Sending…";
   status("Live", true);
   socket.send(JSON.stringify({id,frame,method,params}));
 }
@@ -158,21 +168,36 @@ function point(e) {
   const p = [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
   return p.every(v => v >= 0 && v <= 1) ? p : null;
 }
+// Retain the latest position while a report is in flight. Never drop lift.
+function pump() {
+  if (!start || pending || stopped) return;
+  if (start.released) act("touch.up", {point:start.last});
+  else if (start.moved) {
+    start.moved = false;
+    act("touch.move", {point:start.last});
+  }
+}
 screenView.onpointerdown = e => {
-  if (!e.isPrimary || e.button !== 0 || !active() || pending) return;
+  const p = point(e);
+  if (!e.isPrimary || e.button !== 0 || !active() || pending || start || !p) return;
   screenView.setPointerCapture(e.pointerId);
-  start = {time:e.timeStamp, from:point(e), x:e.clientX, y:e.clientY};
+  start = {id:e.pointerId, last:p};
+  act("touch.down", {point:p});
 };
-screenView.onpointercancel = () => { start = null; };
-screenView.onpointerup = e => {
-  if (!start || !e.isPrimary) return;
-  const {time, from, x, y} = start;
-  start = null;
-  const to = point(e);
-  if (!from || !to || e.timeStamp - time > 1800) return;
-  if (Math.hypot(e.clientX - x, e.clientY - y) <= 5) {
-    act("tap", {point:to});
-  } else {
-    act("swipe", {from, to, duration_ms: Math.max(50, Math.round(e.timeStamp - time))});
+screenView.onpointermove = e => {
+  if (!start || start.id !== e.pointerId || start.released) return;
+  const p = point(e);
+  if (p) {
+    start.last = p;
+    start.moved = true;
+    pump();
   }
 };
+function lift(e) {
+  if (!start || start.released || (e && e.pointerId !== start.id)) return;
+  start.last = (e && point(e)) || start.last;
+  start.released = true;
+  pump();
+}
+screenView.onpointercancel = screenView.onpointerup = screenView.onlostpointercapture = lift;
+window.addEventListener("blur", () => lift());

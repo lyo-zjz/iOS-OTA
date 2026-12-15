@@ -118,43 +118,103 @@ func touchReport(point [2]uint16, pressed bool, ticks uint64) []byte {
 	return data
 }
 
-// A delayed write must never turn into a burst of obsolete positions.
-func drag(ctx context.Context, c touchChannel, handle uint64, r SwipeRequest, receipt *SwipeReceipt) (err error) {
+type contact struct {
+	conn     touchChannel
+	handle   uint64
+	base     uint64
+	start    time.Time
+	position [2]uint16
+	receipt  *SwipeReceipt
+}
+
+func (t *contact) send(pressed bool) error {
+	data := touchReport(t.position, pressed, t.base+uint64(time.Since(t.start))*24/1000)
+	if err := t.conn.Send(touchRequest("send", map[string]any{"_0": data, "_1": t.handle})); err != nil {
+		return coded("swipe_send_failed", "the touch stream failed, check the display before sending any more input", err)
+	}
+	t.receipt.Reports++
+	return nil
+}
+
+func (t *contact) down(ctx context.Context, point []float64, receipt *SwipeReceipt) error {
+	if t.receipt != nil || !validPoint(point) {
+		return errInvalidInput
+	}
 	var uptime unix.Timespec
 	if err := unix.ClockGettime(unix.CLOCK_UPTIME_RAW, &uptime); err != nil {
 		return coded("swipe_clock_failed", "could not read monotonic uptime", err)
 	}
-	base := uint64(uptime.Sec)*24_000_000 + uint64(uptime.Nsec)*24/1000
-	start := time.Now()
-	duration := time.Duration(r.DurationMS) * time.Millisecond
-	point := touchPoint(r.From)
-	send := func(pressed bool) error {
-		data := touchReport(point, pressed, base+uint64(time.Since(start))*24/1000)
-		if e := c.Send(touchRequest("send", map[string]any{"_0": data, "_1": handle})); e != nil {
-			return coded("swipe_send_failed", "the touch stream failed, check the display before sending any more input", e)
-		}
-		receipt.Reports++
-		return nil
-	}
 	if ctx.Err() != nil {
 		return coded("swipe_cancelled", "swipe cancelled before contact", ctx.Err())
 	}
-	began := start.UTC()
-	receipt.StartedAt = &began
-	defer func() {
-		if e := send(false); e != nil {
-			err = e
-			return
-		}
-		released := time.Now().UTC()
-		receipt.ReleasedAt = &released
-		if e := c.Send(touchRequest("resetGestureState", map[string]any{"_0": handle})); e != nil && err == nil {
-			err = coded("swipe_reset_failed", "sent the release but could not reset the touchscreen gesture", e)
-		}
-	}()
-	if err := send(true); err != nil {
+	t.base = uint64(uptime.Sec)*24_000_000 + uint64(uptime.Nsec)*24/1000
+	t.position = touchPoint(point)
+	t.receipt = receipt
+	t.start = time.Now()
+	began := t.start.UTC()
+	t.receipt.StartedAt = &began
+	return t.send(true)
+}
+
+func (t *contact) release() error {
+	if t.receipt == nil {
+		return nil
+	}
+	defer func() { t.receipt = nil }()
+	if err := t.send(false); err != nil {
 		return err
 	}
+	released := time.Now().UTC()
+	t.receipt.ReleasedAt = &released
+	if err := t.conn.Send(touchRequest("resetGestureState", map[string]any{"_0": t.handle})); err != nil {
+		return coded("swipe_reset_failed", "sent the release but could not reset the touchscreen gesture", err)
+	}
+	return nil
+}
+
+func (t *contact) update(ctx context.Context, action VideoAction) error {
+	if !action.IsTouch() || action.Validate() != nil {
+		return errInvalidInput
+	}
+	if action.Action == "touch.down" {
+		return t.down(ctx, action.Point, &SwipeReceipt{})
+	}
+	if t.receipt == nil {
+		return errInvalidInput
+	}
+	target := touchPoint(action.Point)
+	if target != t.position {
+		t.position = target
+		if err := t.send(true); err != nil {
+			return err
+		}
+	}
+	if action.Action == "touch.up" {
+		// Two refresh intervals protect a synthetic click arriving in a single tick.
+		if remaining := time.Second/30 - time.Since(t.start); remaining > 0 {
+			select {
+			case <-ctx.Done():
+			case <-time.After(remaining):
+			}
+		}
+		return t.release()
+	}
+	return nil
+}
+
+// A delayed write must never turn into a burst of obsolete positions.
+func drag(ctx context.Context, c touchChannel, handle uint64, r SwipeRequest, receipt *SwipeReceipt) (err error) {
+	finger := contact{conn: c, handle: handle}
+	defer func() {
+		if e := finger.release(); e != nil {
+			err = e
+		}
+	}()
+	if err = finger.down(ctx, r.From, receipt); err != nil {
+		return err
+	}
+	start := finger.start
+	duration := time.Duration(r.DurationMS) * time.Millisecond
 	const interval = time.Second / 120
 	for {
 		elapsed := time.Since(start)
@@ -165,10 +225,10 @@ func drag(ctx context.Context, c touchChannel, handle uint64, r SwipeRequest, re
 		case <-time.After(next - elapsed):
 		}
 		ratio := min(1, float64(time.Since(start))/float64(duration))
-		for i := range point {
-			point[i] = uint16(math.Round((r.From[i] + (r.To[i]-r.From[i])*ratio) * 65535))
+		for i := range finger.position {
+			finger.position[i] = uint16(math.Round((r.From[i] + (r.To[i]-r.From[i])*ratio) * 65535))
 		}
-		if err := send(true); err != nil || ratio >= 1 {
+		if err := finger.send(true); err != nil || ratio >= 1 {
 			return err
 		}
 	}

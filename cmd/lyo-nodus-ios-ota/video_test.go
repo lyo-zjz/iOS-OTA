@@ -45,8 +45,8 @@ func TestVideoCommandScope(t *testing.T) {
 			t.Fatalf("accepted %q", bad)
 		}
 	}
-	if previewAction(.5, .5, .5, .501, 70).Action != "tap" || previewAction(.7, .1, .3, .1, 70).Action != "swipe" || previewAction(0, 0, 0, 0, -1).Action != "stop" {
-		t.Fatal("preview actions")
+	if _, err := parseVideoCommand([]byte(`{"action":"touch.down","point":[0.5,0.9]}`)); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -102,5 +102,37 @@ func TestVideoDecodeAndLocalFrame(t *testing.T) {
 				t.Fatal("wrong image orientation")
 			}
 		})
+	}
+}
+
+func TestPreviewPreservesLiftWhileBusy(t *testing.T) {
+	v := videoClient{actions: make(chan linkcore.VideoAction, 1)}
+	defer v.display.close()
+	data, err := base64.StdEncoding.DecodeString(redBlueFrames["h264"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = v.display.decode(linkcore.VideoFrame{Sequence: 1, Codec: "h264", ReceivedAt: time.Now()}, data); err != nil {
+		t.Fatal(err)
+	}
+	v.dispatch(linkcore.VideoAction{Action: "touch.down", Point: []float64{0.2, 0.7}})
+	v.dispatch(linkcore.VideoAction{Action: "touch.move", Point: []float64{0.4, 0.7}})
+	v.dispatch(linkcore.VideoAction{Action: "touch.move", Point: []float64{0.6, 0.7}})
+	if (<-v.actions).Action != "touch.down" {
+		t.Fatal("no initial contact")
+	}
+	v.dispatched()
+	v.dispatch(linkcore.VideoAction{Action: "touch.up", Point: []float64{0.8, 0.7}})
+	a := <-v.actions
+	if a.Action != "touch.move" || a.Point[0] != 0.6 {
+		t.Fatal("retained stale motion")
+	}
+	v.dispatched()
+	if (<-v.actions).Action != "touch.up" {
+		t.Fatal("lost release")
+	}
+	v.dispatched()
+	if v.busy || v.held || len(v.actions) > 0 {
+		t.Fatal("still pressed")
 	}
 }

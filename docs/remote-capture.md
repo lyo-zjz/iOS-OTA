@@ -1,6 +1,6 @@
 # Remote Capture
 
-Document revision: 2.1.0
+Document revision: 2.2.0
 Revised: 2026-12-15
 Status: current iOS OTA capture contract
 
@@ -42,7 +42,10 @@ default run receives and decodes video, reports timing and traffic,
 and discards the images on exit. The duration defaults to 30 seconds
 and accepts whole seconds from 1 to 1800. A local preview presents the
 live display on the Mac. Use a click or drag inside the phone image.
-Close the preview or interrupt the command to finish early.
+Press, drag and release in real time. Interrupting a stroke asks
+the service to lift without repeating the movement. Close the preview or
+interrupt the command to finish early. For continuous input via the
+terminal, see [Live pointer](control.md#live-pointer).
 
 Control mode accepts one JSON object per line on stdin. Wait for
 `video_ready`, inspect a current frame and confirm the expected app,

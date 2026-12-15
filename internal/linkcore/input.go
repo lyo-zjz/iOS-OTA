@@ -5,12 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/danielpaulus/go-ios/ios/hid"
 	"io"
 	"time"
 	"unicode/utf8"
 
 	"github.com/danielpaulus/go-ios/ios"
+	"github.com/danielpaulus/go-ios/ios/hid"
 )
 
 // The native loop and the video loop own the same serialized input lease.
@@ -26,6 +26,19 @@ func runInput(ctx context.Context, device ios.DeviceEntry, request VideoRequest,
 	if !disarm() || ctx.Err() != nil {
 		return coded("swipe_discovery_failed", "touchscreen discovery interrupted", ctx.Err())
 	}
+	return serveInput(ctx, device, request, input, emit, conn, handle)
+}
+
+func serveInput(ctx context.Context, device ios.DeviceEntry, request VideoRequest, input <-chan VideoAction, emit func(Response) error, conn touchChannel, handle uint64) error {
+	finger := contact{conn: conn, handle: handle}
+	defer finger.release()
+	var limit *time.Timer
+	var expiry <-chan time.Time
+	defer func() {
+		if limit != nil {
+			limit.Stop()
+		}
+	}()
 	owner := inputOwner{device: device}
 	defer owner.inspector.close()
 	defer owner.keyboard.close()
@@ -47,9 +60,32 @@ func runInput(ctx context.Context, device ios.DeviceEntry, request VideoRequest,
 				return nil
 			}
 			return err
+		case <-expiry:
+			return coded("touch_timeout", "continuous touch exceeded ten seconds", nil)
 		case action, open := <-input:
 			if !open || ctx.Err() != nil {
 				return nil
+			}
+			if action.IsTouch() {
+				owner.inspector.editor = axToken{}
+				if err := finger.update(ctx, action); err != nil {
+					return err
+				}
+				if action.Action == "touch.down" {
+					limit = time.NewTimer(10 * time.Second)
+					expiry = limit.C
+				} else if action.Action == "touch.up" {
+					limit.Stop()
+					expiry = nil
+				}
+				receipt := InputResult{Outcome: "sent", At: time.Now().UTC()}
+				if err := emit(Response{Event: "control_reply", OK: true, Input: &receipt}); err != nil {
+					return err
+				}
+				continue
+			}
+			if finger.receipt != nil {
+				return coded("touch_interrupted", "finish the active touch before another action", nil)
 			}
 			if action.Action == "tree" {
 				tree, err := owner.inspector.read(ctx, device)

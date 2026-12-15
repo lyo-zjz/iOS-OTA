@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.4.0`
+Document revision: `2.5.0`
 
 Revised: `2026-12-15`
 
@@ -110,6 +110,14 @@ which streams belong to this operation. Never request a device-wide stop.
 Check that the selected session has disappeared. Service errors expose
 only the action and a numeric CoreDevice code. A failed request never
 logs the device's raw reply.
+
+Scripted and live gestures share one owner for contact position, time,
+digitizer reports, lift and reset. For an interactive stroke validate
+the initial target, dispatch the down event immediately and accept
+only move and up reports until release. Never recheck the original
+image during a drag. The display should move. Browser and AppKit
+coalesce intermediate positions while a report is in flight, giving
+release priority. A ten-second lease bounds an abandoned touch.
 
 ## Direct swipe
 
