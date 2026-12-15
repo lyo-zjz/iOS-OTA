@@ -15,6 +15,7 @@ import (
 
 type audioStats struct {
 	Packets uint64 `json:"packets"`
+	Signal  uint64 `json:"signal"`
 	Decoded uint64 `json:"decoded"`
 	Played  uint64 `json:"played"`
 }
@@ -44,6 +45,9 @@ func openAudio(ctx context.Context, cancel context.CancelFunc) *systemAudio {
 				return
 			case packet := <-a.packets:
 				switch C.audio_output_play(player, (*C.uint8_t)(unsafe.Pointer(&packet[0])), C.uint32_t(len(packet))) {
+				case 2:
+					a.stats.Signal++
+					fallthrough
 				case 1:
 					a.stats.Decoded++
 				case -1:

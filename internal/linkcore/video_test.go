@@ -136,7 +136,7 @@ func TestVideoRTP(t *testing.T) {
 	}
 }
 
-func TestVideoRefreshesOnlyAfterMotion(t *testing.T) {
+func TestVideoRefreshesAfterMotion(t *testing.T) {
 	var requests int
 	r := videoReceiver{mediaTrack: mediaTrack{local: 4, remote: 8}, write: func(b []byte, _ net.Addr) (int, error) {
 		requests++
@@ -173,6 +173,15 @@ func TestVideoRefreshesOnlyAfterMotion(t *testing.T) {
 	observe(3700, 14000, false, 2)
 	observe(3710, 100000, true, 2)
 	observe(4000, 300, false, 2)
+	end := r.lastPicture
+	for _, ms := range []int{150, 600, 1000, 1100, 2000} {
+		if err := r.refreshQuiet(end.Add(time.Duration(ms) * time.Millisecond)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if requests != 4 || !r.lastPicture.Equal(end) {
+		t.Fatal("missing idle picture refresh, excess feedback or fabricated freshness")
+	}
 }
 
 func TestVideoClientRejectsInvalidFraming(t *testing.T) {

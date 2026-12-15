@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.6.1 · 2026-12-15
+Revision 2.6.2 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -145,6 +145,10 @@ The viewer shows the latest available portrait frame with a long edge
 of up to 1600 pixels. Recognition and PNG export still use the full
 source. The action readout shows the time to
 receive an action receipt on this Mac. One frame can be in transit.
+A stationary phone can stop encoding. During an active display session,
+Control requests a fresh picture on a quiet stream at most once per
+one-second reporting interval. This uses bandwidth even during a pause.
+No viewer, audio, feedback or stream is kept on an idle pairing.
 Late pictures are skipped. Input on an old or changed screen is refused.
 Read-only inspection uses the latest image and can resample when a
 layout transition would invalidate a reading.
@@ -164,7 +168,8 @@ not stop it. Stop Control to end both. Choose a suitable Mac output first.
 Audio is off by default. There is no microphone request, file recording,
 network audio listener or audio delivery to the browser. A silent phone
 can send no audio packets. When enabled, the command reports aggregate
-packet, decoded and playback counts at the end. These confirm processing
+packet, decoded, signal and playback counts at the end. A signal buffer
+includes a sample above one percent of full scale. These confirm processing
 on the Mac. Actual audibility depends on device settings and content.
 
 ## Independent native control

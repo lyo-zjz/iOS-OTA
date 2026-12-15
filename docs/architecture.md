@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.2.0`
+Document revision: `2.2.1`
 
 Revised: `2026-12-15`
 
@@ -74,9 +74,13 @@ dropped every picture despite continuous packet sequence numbers.
 Version 1.8.2 adds a bounded refresh as movement settles. Keep per-frame
 receipts and receiver reports. Rate hints alone failed to restore the
 text on the paired device, so the receiver requests a clean reference
-picture once after a burst. Do not request keyframes on every frame or
-while idle. This work runs only during a requested stream. Include its
-traffic in the video counters.
+picture once after a burst. In 2.6.2 a quiet display can also request
+one fresh picture per reporting interval while a client is watching.
+The phone can otherwise stop encoding unchanged content, causing valid
+stationary screens to exceed the two-second input age limit. Never
+advance a timestamp without receiving an actual picture. Do not request
+frames on every packet or outside a bounded stream. Include refresh
+traffic in video counters.
 
 An explicitly interactive client can use Universal HID during the same
 operation. Touches remain serialized and bound to that operation and

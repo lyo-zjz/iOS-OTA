@@ -175,6 +175,9 @@ func (r *videoReceiver) receive(ctx context.Context, socket net.PacketConn, emit
 		if err := r.report(); err != nil {
 			return err
 		}
+		if err := r.refreshQuiet(time.Now()); err != nil {
+			return err
+		}
 		r.stats.ElapsedMS = time.Since(r.started).Milliseconds()
 		stats := r.stats
 		if err := emit(Response{OK: true, Event: "video_stats", Video: &stats}); err != nil {

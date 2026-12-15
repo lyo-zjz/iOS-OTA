@@ -117,5 +117,8 @@ int audio_output_play(SystemOutput *out, const uint8_t *data, uint32_t size) {
     memcpy(out->ring[(out->head + out->count) % Capacity], samples, sizeof(samples));
     out->count++;
     os_unfair_lock_unlock(&out->lock);
+    for (size_t i = 0; i < Frames * Channels; i++) {
+        if (abs(samples[i]) > 327) return 2;
+    }
     return 1;
 }

@@ -108,7 +108,7 @@ type videoReceiver struct {
 	stats                     VideoStats
 	decoder                   depacketizer
 	started, lastPLI          time.Time
-	lastMotion                time.Time
+	lastMotion, lastPicture   time.Time
 	highest                   uint32
 	timestamp                 uint32
 	partial, discard, needKey bool
@@ -168,6 +168,15 @@ func (r *videoReceiver) requestKey(now time.Time) error {
 	return r.feedback(b)
 }
 
+// Called once per receiver report on an active stream. A paused encoder
+// must produce a real new frame before the existing freshness rule can pass.
+func (r *videoReceiver) refreshQuiet(now time.Time) error {
+	if r.lastPicture.IsZero() || now.Sub(r.lastPicture) < 650*time.Millisecond {
+		return nil
+	}
+	return r.requestKey(now)
+}
+
 // DisplayService paces frames with an RTCP APP receipt for each marker.
 // Acknowledge before decoding or writing to the local client.
 func (r *videoReceiver) acknowledge(ts uint32) error {
@@ -181,6 +190,7 @@ func (r *videoReceiver) acknowledge(ts uint32) error {
 // One clean reference replaces the low-fidelity prediction chain. Small
 // idle updates and the new reference itself must not rearm the request.
 func (r *videoReceiver) observePicture(now time.Time, size int, key bool) error {
+	r.lastPicture = now
 	const motionBytes = 8 << 10
 	const settle = 140 * time.Millisecond
 	switch {
