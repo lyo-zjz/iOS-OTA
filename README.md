@@ -99,6 +99,10 @@ Run these against an active bridge. Substitute your own signed build, bundle ID 
 "$OTA" app-read --profile "$profile" com.example.YourApp
 
 "$OTA" screenshot --profile "$profile" --output "$PWD/screen.png"
+"$OTA" control --profile "$profile" --check
+# Open one of these interfaces at a time. Stop a viewer before the next command.
+"$OTA" control --profile "$profile" --web
+"$OTA" control --profile "$profile" --native
 "$OTA" video --profile "$profile" --check
 "$OTA" swipe --profile "$profile" --check
 # After confirming the current page, drag downward in portrait.
@@ -111,6 +115,10 @@ Run these against an active bridge. Substitute your own signed build, bundle ID 
 ```
 
 For development, run `./scripts/test.sh` on an Apple-silicon Mac. It checks the pinned dependency, runs Go tests and race detection, and finishes with `go vet`. [Architecture](docs/architecture.md) · [Capture, XCTest and diagnostics](docs/remote-capture.md) · [License](LICENSE)
+
+[Launch and verify an app](docs/control.md#launch-and-verify) in the same
+session used for gestures, text entry and inspections. This avoids launching
+a diagnostic sampler just to open an app.
 
 ## 中文
 

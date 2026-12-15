@@ -34,14 +34,15 @@ func validateVideo(r *VideoRequest) error {
 
 // No path, HID device identifier or arbitrary service payload crosses this boundary.
 type VideoAction struct {
-	Identifier string    `json:"identifier,omitempty"`
-	Name       string    `json:"name,omitempty"`
-	Value      string    `json:"value,omitempty"`
-	Action     string    `json:"action"`
-	Point      []float64 `json:"point,omitempty"`
-	From       []float64 `json:"from,omitempty"`
-	To         []float64 `json:"to,omitempty"`
-	DurationMS int       `json:"duration_ms,omitempty"`
+	BundleIdentifier string    `json:"bundle_identifier,omitempty"`
+	Identifier       string    `json:"identifier,omitempty"`
+	Name             string    `json:"name,omitempty"`
+	Value            string    `json:"value,omitempty"`
+	Action           string    `json:"action"`
+	Point            []float64 `json:"point,omitempty"`
+	From             []float64 `json:"from,omitempty"`
+	To               []float64 `json:"to,omitempty"`
+	DurationMS       int       `json:"duration_ms,omitempty"`
 }
 
 func (a VideoAction) IsTouch() bool {
@@ -53,7 +54,7 @@ func (a VideoAction) IsTouch() bool {
 }
 
 func (a VideoAction) Validate() error {
-	if a.Identifier != "" || a.Name != "" || a.Value != "" {
+	if a.BundleIdentifier != "" || a.Identifier != "" || a.Name != "" || a.Value != "" {
 		return errInvalidInput
 	}
 	if a.IsTouch() {
@@ -68,7 +69,7 @@ func (a VideoAction) Validate() error {
 
 func (a VideoAction) validateFor(r VideoRequest) error {
 	if r.Control && a.Point == nil && a.From == nil && a.To == nil && a.DurationMS == 0 {
-		if (a.Action == "tree" || (a.Action == "screenshot" && r.Native)) && a.Name == "" && a.Identifier == "" && a.Value == "" {
+		if (a.Action == "tree" || a.Action == "launch.tree" || (a.Action == "screenshot" && r.Native)) && a.BundleIdentifier == "" && a.Name == "" && a.Identifier == "" && a.Value == "" {
 			return nil
 		}
 		if a.ValidInput(r.Clipboard) {

@@ -3,12 +3,14 @@ package linkcore
 import (
 	"context"
 	"fmt"
-	"github.com/danielpaulus/go-ios/ios/appservice"
-	dtx "github.com/danielpaulus/go-ios/ios/dtx_codec"
-	"github.com/danielpaulus/go-ios/ios/nskeyedarchiver"
 	"math"
 	"sync/atomic"
 	"time"
+
+	"github.com/danielpaulus/go-ios/ios"
+	"github.com/danielpaulus/go-ios/ios/appservice"
+	dtx "github.com/danielpaulus/go-ios/ios/dtx_codec"
+	"github.com/danielpaulus/go-ios/ios/nskeyedarchiver"
 )
 
 type SampleRequest struct {
@@ -82,6 +84,24 @@ func (d sampleServiceDispatcher) Dispatch(m dtx.Message) {
 	d.inbox.Dispatch(m)
 }
 
+// Only a bundle identifier crosses this boundary. No arguments, launch
+// environment or automatic termination of the existing app.
+func launchInstalled(ctx context.Context, device ios.DeviceEntry, bundle string) (uint64, error) {
+	if !validBundleIdentifier(bundle) {
+		return 0, errInvalidInput
+	}
+	apps, err := appservice.NewWithContext(ctx, device)
+	if err != nil {
+		return 0, coded("launch_unavailable", "could not open the paired app service", err)
+	}
+	defer apps.Close()
+	pid, err := apps.LaunchApp(bundle, []any{}, map[string]any{}, map[string]any{}, false)
+	if err != nil || pid <= 0 {
+		return 0, coded("launch_unconfirmed", "the device did not confirm the app launch", err)
+	}
+	return uint64(pid), nil
+}
+
 func (s *Session) Sample(ctx context.Context, r SampleRequest, emit func(SampleObservation) error) (summary SampleSummary, err error) {
 	summary.SampleRequest = r
 	if err := validateSample(&r); err != nil {
@@ -94,14 +114,8 @@ func (s *Session) Sample(ctx context.Context, r SampleRequest, emit func(SampleO
 		return summary, err
 	}
 	if r.Launch {
-		apps, err := appservice.NewWithContext(setup, device)
-		if err != nil {
-			return summary, coded("sample_launch_failed", "could not open the device app service", err)
-		}
-		_, err = apps.LaunchApp(r.BundleIdentifier, []any{}, map[string]any{}, map[string]any{}, false)
-		apps.Close()
-		if err != nil {
-			return summary, coded("sample_launch_failed", "the device did not allow the app to open", err)
+		if _, err := launchInstalled(setup, device, r.BundleIdentifier); err != nil {
+			return summary, err
 		}
 	}
 	const service = "com.apple.instruments.dtservicehub"

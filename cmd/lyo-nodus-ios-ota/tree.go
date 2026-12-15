@@ -134,3 +134,74 @@ func nativeItems(tree *linkcore.ControlTree, result observation) *observation {
 	}
 	return &result
 }
+
+// A launch is idempotent with respect to the visible page. Its readiness
+// proof is the foreground process plus a unique native control on that page.
+func (c *controller) launch(ctx context.Context, raw []byte) (any, error) {
+	var p struct {
+		Bundle string `json:"bundle_identifier"`
+		actionCheck
+	}
+	if !strictObject(raw, &p) {
+		return nil, errParams
+	}
+	action := linkcore.VideoAction{Action: "launch", BundleIdentifier: p.Bundle}
+	timeout, err := p.duration()
+	if err != nil || !action.ValidInput(false) || p.Expect == nil && p.Timeout != 0 ||
+		p.Expect != nil && (!p.Expect.valid() || !p.Expect.native()) {
+		return nil, errParams
+	}
+	reply, err := c.exchange(ctx, action)
+	result := actionResult{Outcome: "unknown", Reason: "receipt_unavailable"}
+	if err != nil && reply.Input != nil && reply.Input.Outcome == "not_sent" {
+		return nil, err
+	}
+	if err != nil || reply.Input == nil || reply.Input.Outcome != "sent" || reply.Input.At.IsZero() {
+		if reply.ErrorCode != "" {
+			result.Reason = reply.ErrorCode
+		}
+		return result, nil
+	}
+	result.Sent = new(true)
+	if p.Expect == nil {
+		result.Outcome = "sent"
+		result.Reason = ""
+		return result, nil
+	}
+	until, stop := context.WithTimeout(ctx, timeout)
+	defer stop()
+	result.Reason = "launch_unverified"
+	for until.Err() == nil {
+		current, e := c.exchange(until, linkcore.VideoAction{Action: "launch.tree"})
+		if e == nil && current.Tree != nil && current.Tree.Received.After(reply.Input.At) && fresh(current.Tree.Received, time.Now()) {
+			o := nativeItems(current.Tree, observation{Generation: c.generation, Width: int(current.Tree.Width), Height: int(current.Tree.Height)})
+			target, err := o.unique(*p.Expect)
+			if err == nil && !target.Secure {
+				o.Items = []element{target}
+				result.Outcome = "done"
+				result.Evidence = o
+				result.Verified = true
+				result.Reason = ""
+				return result, nil
+			}
+			if err == errAmbiguous {
+				result.Reason = err.Error()
+				break
+			}
+		}
+		if e != nil {
+			switch current.ErrorCode {
+			case "launch_transition", "tree_changed", "tree_refused", "tree_root_changed", "tree_incomplete":
+			default:
+				if current.ErrorCode != "" {
+					result.Reason = current.ErrorCode
+				}
+				return result, nil
+			}
+		}
+		if !delay(until, 75*time.Millisecond) {
+			break
+		}
+	}
+	return result, nil
+}

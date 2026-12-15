@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.11.0 · 2026-12-15
+Revision 2.12.0 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -122,6 +122,25 @@ integer ID per request. The interactive client accepts up to 4096 requests
 and 64 KiB per request. It emits a `ready` notification on the first
 decoded frame. The terminal can contain private screen contents. Pipe it
 only to a trusted local consumer.
+
+## Launch and verify
+
+Use `launch` inside either terminal Control session. The only launch
+argument is an installed bundle identifier. The app service opens the
+app without terminating an existing process. The Mac accepts no shell
+command, environment, launch arguments or file path in this request.
+
+~~~json
+{"jsonrpc":"2.0","id":1,"method":"launch","params":{"bundle_identifier":"dev.lyo.control-fixture","expect":{"identifier":"position"},"timeout_ms":5000}}
+~~~
+
+Without an expectation, `sent` confirms the launch service replied. To
+verify readiness, supply one native label or identifier, optionally with
+its role. Control checks that the foreground process belongs to this
+launch and the expected control appears exactly once. A running app can
+already show that control. A timeout never sends another launch. Check
+the current page if delivery or verification is uncertain. Use Sample
+separately for process metrics.
 
 ## Live pointer
 

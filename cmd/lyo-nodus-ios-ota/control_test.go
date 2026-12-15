@@ -309,3 +309,44 @@ func TestNativeExplicitStillOnly(t *testing.T) {
 		t.Fatal("decoder created in native session")
 	}
 }
+
+func TestLaunchVerificationIsOneDispatch(t *testing.T) {
+	c := controller{native: true, generation: 2, actions: make(chan linkcore.VideoAction, 5), receipts: make(chan linkcore.Response, 5)}
+	for _, params := range []string{
+		`{"bundle_identifier":"bad id"}`,
+		`{"bundle_identifier":"dev.lyo.fixture","terminate":true}`,
+		`{"bundle_identifier":"dev.lyo.fixture","arguments":[]}`,
+		`{"bundle_identifier":"dev.lyo.fixture","timeout_ms":100}`,
+		`{"bundle_identifier":"dev.lyo.fixture","expect":{"text":"anything"}}`,
+	} {
+		if _, err := c.launch(t.Context(), []byte(params)); err != errParams {
+			t.Fatal("invalid launch", err)
+		}
+	}
+	if len(c.actions) != 0 {
+		t.Fatal("dispatch before admission")
+	}
+	at := time.Now().Add(-time.Second)
+	c.receipts <- linkcore.Response{Event: "control_reply", OK: true, Generation: 2, Input: &linkcore.InputResult{At: at, Outcome: "sent"}}
+	c.receipts <- linkcore.Response{Event: "control_reply", Generation: 2, ErrorCode: "launch_transition"}
+	c.receipts <- linkcore.Response{Event: "control_reply", OK: true, Generation: 2, Tree: &linkcore.ControlTree{
+		Received: time.Now(), Width: 390, Height: 844, Nodes: []linkcore.ControlNode{{Identifier: "position", Role: "adjustable", Label: "Position"}},
+	}}
+	r, err := c.launch(t.Context(), []byte(`{"bundle_identifier":"dev.lyo.control-fixture","expect":{"identifier":"position"}}`))
+	if err != nil || !r.(actionResult).Verified {
+		t.Fatalf("expected confirmed launch %v %v", r, err)
+	}
+	for _, want := range []string{"launch", "launch.tree", "launch.tree"} {
+		if len(c.actions) == 0 || (<-c.actions).Action != want {
+			t.Fatalf("missing %s", want)
+		}
+	}
+	if len(c.actions) != 0 {
+		t.Fatal("extra requests")
+	}
+	c.receipts <- linkcore.Response{Event: "control_reply", Generation: 2, Input: &linkcore.InputResult{Outcome: "unknown"}, ErrorCode: "launch_unconfirmed"}
+	r, err = c.launch(t.Context(), []byte(`{"bundle_identifier":"dev.lyo.control-fixture"}`))
+	if err != nil || r.(actionResult).Outcome != "unknown" || len(c.actions) != 1 {
+		t.Fatal("unconfirmed launch misreported or replayed")
+	}
+}

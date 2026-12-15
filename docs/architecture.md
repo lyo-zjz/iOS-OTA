@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.7.0`
+Document revision: `2.8.0`
 
 Revised: `2026-12-15`
 
@@ -125,6 +125,13 @@ only move and up reports until release. Never recheck the original
 image during a drag. The display should move. Browser and AppKit
 coalesce intermediate positions while a report is in flight, giving
 release priority. A ten-second lease bounds an abandoned touch.
+
+Interactive Control and process sampling share the same bounded
+CoreDevice application launch. A launch is dispatched only once. A
+readiness request matches the returned process identifier with the
+foreground owner of a fresh accessibility snapshot, then checks the
+expected control. Process identifiers stay within the daemon. No
+pre-launch controls or editing tokens are retained across launches.
 
 ### Loss during an operation
 

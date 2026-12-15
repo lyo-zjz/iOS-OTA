@@ -117,8 +117,12 @@ func serveInput(ctx context.Context, device ios.DeviceEntry, request VideoReques
 				}
 				continue
 			}
-			if action.Action == "tree" {
+			if action.Action == "tree" || action.Action == "launch.tree" {
 				tree, err := owner.inspector.read(ctx, device)
+				if action.Action == "launch.tree" && err == nil && (owner.launched == 0 || owner.inspector.root.pid != owner.launched) {
+					tree = nil
+					err = coded("launch_transition", "the launched app does not own the foreground yet", nil)
+				}
 				if e := emit(Response{OK: err == nil, Event: "control_reply", Tree: tree, ErrorCode: errorCode(err)}); e != nil {
 					return e
 				}
@@ -184,6 +188,12 @@ func (a VideoAction) ValidInput(clipboard bool) bool {
 	if a.Point != nil || a.From != nil || a.To != nil || a.DurationMS != 0 || len(a.Identifier) > 1024 {
 		return false
 	}
+	if a.Action == "launch" {
+		return a.Name == "" && a.Identifier == "" && a.Value == "" && validBundleIdentifier(a.BundleIdentifier)
+	}
+	if a.BundleIdentifier != "" {
+		return false
+	}
 	textOK := len(a.Value) > 0 && len(a.Value) <= maxInputBytes && utf8.ValidString(a.Value)
 	switch a.Action {
 	case "button":
@@ -203,6 +213,7 @@ func (a VideoAction) ValidInput(clipboard bool) bool {
 }
 
 type inputOwner struct {
+	launched  uint64
 	device    ios.DeviceEntry
 	inspector inspector
 	keyboard  attachedKeyboard
@@ -213,6 +224,17 @@ func (owner *inputOwner) input(ctx context.Context, action VideoAction) Response
 	result := &InputResult{Outcome: "not_sent"}
 	var err error
 	switch action.Action {
+	case "launch":
+		owner.inspector.close()
+		opening, stop := context.WithTimeout(ctx, 7*time.Second)
+		defer stop()
+		owner.launched, err = launchInstalled(opening, device, action.BundleIdentifier)
+		if err == nil {
+			result.Outcome = "sent"
+			result.At = time.Now().UTC()
+		} else if errorCode(err) == "launch_unconfirmed" {
+			result.Outcome = "unknown"
+		}
 	case "button":
 		owner.inspector.editor = axToken{}
 		buttonCtx, stop := context.WithTimeout(ctx, 5*time.Second)

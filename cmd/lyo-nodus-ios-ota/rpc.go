@@ -263,6 +263,8 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 		return map[string]any{"frame": f, "image_bytes": n}, nil
 	case "key", "button", "type", "clipboard.read", "clipboard.write":
 		return c.input(ctx, r)
+	case "launch":
+		return c.launch(ctx, r.Params)
 	case "touch.down", "touch.move", "touch.up":
 		var p struct {
 			Point []float64 `json:"point"`

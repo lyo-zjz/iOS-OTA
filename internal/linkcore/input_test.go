@@ -181,3 +181,23 @@ func TestInspectionOwnsOnlyItsCurrentLifetime(t *testing.T) {
 		t.Fatal("inner shutdown disturbed outer transport")
 	}
 }
+
+func TestLaunchExclusiveScope(t *testing.T) {
+	a := VideoAction{Action: "launch", BundleIdentifier: "dev.lyo.fixture"}
+	r := VideoRequest{Control: true, Interactive: true, Seconds: 30}
+	if a.validateFor(r) != nil || a.Validate() == nil {
+		t.Fatal("launch allowed outside Control")
+	}
+	for _, other := range []VideoAction{
+		{Action: "launch", Value: "--launch", BundleIdentifier: a.BundleIdentifier},
+		{Action: "launch", BundleIdentifier: "file:///example"},
+		{Action: "launch", Identifier: "field", BundleIdentifier: a.BundleIdentifier},
+		{Action: "button", Name: "home", BundleIdentifier: a.BundleIdentifier},
+		{Action: "tree", BundleIdentifier: a.BundleIdentifier},
+		{Action: "touch.down", Point: []float64{0.5, 0.6}, BundleIdentifier: a.BundleIdentifier},
+	} {
+		if other.validateFor(r) == nil {
+			t.Fatalf("accepted %v", other)
+		}
+	}
+}
