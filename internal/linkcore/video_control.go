@@ -68,7 +68,7 @@ func (a VideoAction) Validate() error {
 
 func (a VideoAction) validateFor(r VideoRequest) error {
 	if r.Control && a.Point == nil && a.From == nil && a.To == nil && a.DurationMS == 0 {
-		if a.Action == "tree" && a.Name == "" && a.Identifier == "" && a.Value == "" {
+		if (a.Action == "tree" || (a.Action == "screenshot" && r.Native)) && a.Name == "" && a.Identifier == "" && a.Value == "" {
 			return nil
 		}
 		if a.ValidInput(r.Clipboard) {
@@ -134,6 +134,10 @@ func (d *Daemon) serveVideo(parent context.Context, c net.Conn, in io.Reader, r 
 			ready.Store(true)
 		}
 		if err := writeOneResponse(c, resp); err != nil {
+			return err
+		}
+		if resp.ImageBytes != 0 {
+			_, err := c.Write(resp.ScreenshotPNG)
 			return err
 		}
 		if resp.Frame != nil || resp.AudioBytes != 0 {
@@ -252,10 +256,10 @@ func CallVideo(ctx context.Context, profile string, request VideoRequest, action
 	if request.Control {
 		size = 2 << 20
 	}
-	return readVideo(bufio.NewReaderSize(c, size), request.Audio, consume)
+	return readVideo(bufio.NewReaderSize(c, size), request, consume)
 }
 
-func readVideo(in *bufio.Reader, audio bool, consume func(Response) error) error {
+func readVideo(in *bufio.Reader, request VideoRequest, consume func(Response) error) error {
 	var seq uint64
 	var generation uint64
 	var data []byte
@@ -270,8 +274,17 @@ func readVideo(in *bufio.Reader, audio bool, consume func(Response) error) error
 		}
 		generation = response.Generation
 		size := 0
-		if response.AudioBytes != 0 || response.Event == "audio_access_unit" {
-			if !audio || response.Frame != nil || response.Event != "audio_access_unit" || response.Final || !response.OK || response.AudioBytes < 1 || response.AudioBytes > maxAudioBytes {
+		if response.ImageBytes != 0 {
+			if !request.Control || !request.Native || response.ImageBytes < 1 || response.ImageBytes > maxScreenshotBytes || response.Frame != nil || response.AudioBytes != 0 || response.Event != "control_reply" || !response.OK || response.Final {
+				return coded("control_response_failed", "invalid image header", nil)
+			}
+			// The input consumer retains this reply independently of subsequent reads.
+			response.ScreenshotPNG = make([]byte, response.ImageBytes)
+			if _, err := io.ReadFull(in, response.ScreenshotPNG); err != nil {
+				return coded("control_response_failed", "truncated screenshot", err)
+			}
+		} else if response.AudioBytes != 0 || response.Event == "audio_access_unit" {
+			if !request.Audio || response.Frame != nil || response.Event != "audio_access_unit" || response.Final || !response.OK || response.AudioBytes < 1 || response.AudioBytes > maxAudioBytes {
 				return coded("control_response_failed", "invalid audio header", nil)
 			}
 			size = response.AudioBytes

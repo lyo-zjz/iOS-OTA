@@ -47,6 +47,38 @@ func (c *controller) exchange(ctx context.Context, action linkcore.VideoAction) 
 	}
 }
 
+// The path stays in this process. Native stills never start DisplayService.
+func (c *controller) still(ctx context.Context, output string) (any, error) {
+	reply, err := c.exchange(ctx, linkcore.VideoAction{Action: "screenshot"})
+	if err != nil {
+		return nil, err
+	}
+	received := time.Now().UTC()
+	if reply.ImageBytes != len(reply.ScreenshotPNG) || reply.ImageBytes <= 0 {
+		return nil, errors.New("capture_invalid_image")
+	}
+	image := reply.ScreenshotPNG
+	if output != "" {
+		w, h, err := linkcore.SaveScreenshot(output, image)
+		if err != nil {
+			return nil, errors.New("frame_export_failed")
+		}
+		return map[string]any{"generation": c.generation, "received_at": received, "image_bytes": len(image), "width": w, "height": h}, nil
+	}
+	w, h, err := linkcore.ScreenshotSize(image)
+	if err != nil {
+		return nil, errors.New("capture_invalid_image")
+	}
+	o := &observation{Source: "screenshot", Generation: c.generation, Received: received, Width: w, Height: h}
+	if err = o.recognize(nil, image); err != nil {
+		return nil, err
+	}
+	if ctx.Err() != nil {
+		return nil, errTimeout
+	}
+	return o, nil
+}
+
 func (c *controller) nativeRead(ctx context.Context, after time.Time) (*observation, error) {
 	var before *imageSample
 	if !c.native {

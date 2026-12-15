@@ -14,7 +14,7 @@ void video_data_release(void *);
 void *control_test_image(void);
 char *control_languages(void);
 int control_grid(void *, uint8_t *, int, int);
-void *control_text(void *, const uint8_t **, size_t *);
+void *control_text(void *, const uint8_t *, size_t, const uint8_t **, size_t *);
 
 void *video_preview_create(uintptr_t);
 void video_preview_present(void *, void *);

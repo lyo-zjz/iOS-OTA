@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.9.0 · 2026-12-15
+Revision 2.10.0 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -221,7 +221,7 @@ the same standard-input protocol without a display stream. The Mac opens
 the paired touch service and takes the same exclusive lease. Read, tree,
 find, wait, tap, swipe and stop are available. Read returns the accessibility
 tree in this mode. Use a label or an identifier for named controls. Pixel
-text selectors and frame export require the visual session. A coordinate
+text selectors with automatic taps require the visual session. A coordinate
 tap goes directly to the current touchscreen. Only use coordinates on a
 known target. A sent receipt is still distinct from a checked result.
 
@@ -233,6 +233,24 @@ for the disposable test screen.
 {"jsonrpc":"2.0","id":2,"method":"tap","params":{"identifier":"first","expect":{"label":"First 1"}}}
 {"jsonrpc":"2.0","id":3,"method":"stop"}
 ~~~
+
+### One image without display sharing
+
+Inside a native session request a still picture explicitly. The following
+requests use the existing control lease even when iOS cannot start
+continuous display sharing. The first returns recognized text and boxes.
+Only the second saves an owner-only PNG. Choose a new absolute path.
+
+~~~json
+{"jsonrpc":"2.0","id":10,"method":"read","params":{"source":"vision"}}
+{"jsonrpc":"2.0","id":11,"method":"frame","params":{"output":"/private/tmp/ios-ota-current.png"}}
+~~~
+
+No screenshot is taken until requested. Inspect the image time before
+deciding to send input. One image can be older than the current UI and
+cannot prove a later result. A protected surface can be blank or refuse
+capture. Do not record sensitive screens. Native controls remain available
+when a screenshot cannot be obtained.
 
 Use `--tree` for a single noninteractive read without opening touch. Use
 `--watch` for a continuous stream of changes in the visible text. These

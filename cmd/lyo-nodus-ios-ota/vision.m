@@ -43,15 +43,21 @@ char *control_languages(void) {
     }
 }
 
-void *control_text(void *buffer, const uint8_t **bytes, size_t *length) {
+void *control_text(void *buffer, const uint8_t *png, size_t count, const uint8_t **bytes, size_t *length) {
     @autoreleasepool {
         VNRecognizeTextRequest *request = [[[VNRecognizeTextRequest alloc] init] autorelease];
         request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
         request.recognitionLanguages = supportedLanguages();
         request.automaticallyDetectsLanguage = YES;
         request.usesLanguageCorrection = NO;
-        VNImageRequestHandler *handler = [[[VNImageRequestHandler alloc]
-            initWithCVPixelBuffer:(CVPixelBufferRef)buffer options:@{}] autorelease];
+        VNImageRequestHandler *handler;
+        if (buffer) {
+            handler = [[[VNImageRequestHandler alloc] initWithCVPixelBuffer:(CVPixelBufferRef)buffer options:@{}] autorelease];
+        } else {
+            if (!png || !count) return NULL;
+            NSData *image = [NSData dataWithBytes:png length:count];
+            handler = [[[VNImageRequestHandler alloc] initWithData:image options:@{}] autorelease];
+        }
         if (![handler performRequests:@[request] error:NULL]) return NULL;
         NSMutableArray *lines = [NSMutableArray array];
         for (VNRecognizedTextObservation *observation in request.results) {

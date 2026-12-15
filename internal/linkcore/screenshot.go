@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/danielpaulus/go-ios/ios"
 	"github.com/danielpaulus/go-ios/ios/instruments"
 )
 
@@ -34,6 +35,10 @@ func (s *Session) openScreenshotReader(ctx context.Context) (func(context.Contex
 	if err != nil {
 		return nil, nil, err
 	}
+	return openScreenshotReader(ctx, device)
+}
+
+func openScreenshotReader(ctx context.Context, device ios.DeviceEntry) (func(context.Context) ([]byte, error), func(), error) {
 	if device.Rsd.GetPort("com.apple.instruments.dtservicehub") == 0 {
 		return nil, nil, coded("capture_service_unavailable", "the active device does not advertise the Instruments developer service", nil)
 	}
@@ -83,14 +88,23 @@ func (d *Daemon) screenshot(ctx context.Context) (Response, error) {
 		Generation: snapshot.Generation, ImageBytes: len(data), ScreenshotPNG: data}, nil
 }
 
-// SaveScreenshot preserves the returned PNG bytes and never replaces an output.
-func SaveScreenshot(path string, data []byte) (int, int, error) {
+// ScreenshotSize checks size limits before dispatch to a decoder.
+func ScreenshotSize(data []byte) (int, int, error) {
 	if len(data) == 0 || len(data) > maxScreenshotBytes {
 		return 0, 0, coded("capture_invalid_image", "screenshot payload has an invalid size", nil)
 	}
 	config, err := png.DecodeConfig(bytes.NewReader(data))
 	if err != nil || config.Width <= 0 || config.Height <= 0 || config.Width > 16384 || config.Height > 16384 || int64(config.Width)*int64(config.Height) > maxScreenshotPixels {
 		return 0, 0, coded("capture_invalid_image", "device response is not a valid bounded PNG", err)
+	}
+	return config.Width, config.Height, nil
+}
+
+// SaveScreenshot preserves the returned PNG bytes and never replaces an output.
+func SaveScreenshot(path string, data []byte) (int, int, error) {
+	width, height, err := ScreenshotSize(data)
+	if err != nil {
+		return 0, 0, err
 	}
 	if _, err := png.Decode(bytes.NewReader(data)); err != nil {
 		return 0, 0, coded("capture_invalid_image", "device PNG is incomplete or corrupt", err)
@@ -108,5 +122,5 @@ func SaveScreenshot(path string, data []byte) (int, int, error) {
 		_ = os.Remove(path)
 		return 0, 0, coded("capture_output_failed", "could not finish writing the screenshot", err)
 	}
-	return config.Width, config.Height, nil
+	return width, height, nil
 }

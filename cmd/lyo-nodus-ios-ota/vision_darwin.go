@@ -43,15 +43,21 @@ func (v *videoDisplay) sample(generation uint64) (*imageSample, error) {
 
 func (s *imageSample) release() { C.video_image_release(s.pixels) }
 
-func (s *imageSample) recognize() error {
+func (s *imageSample) recognize() error { return s.screen.recognize(s.pixels, nil) }
+
+func (o *observation) recognize(pixels unsafe.Pointer, png []byte) error {
+	var source *C.uint8_t
+	if len(png) != 0 {
+		source = (*C.uint8_t)(unsafe.Pointer(&png[0]))
+	}
 	var data *C.uint8_t
 	var length C.size_t
-	owner := C.control_text(s.pixels, &data, &length)
+	owner := C.control_text(pixels, source, C.size_t(len(png)), &data, &length)
 	if owner == nil {
 		return errVision
 	}
 	defer C.video_data_release(owner)
-	if json.Unmarshal(unsafe.Slice((*byte)(unsafe.Pointer(data)), int(length)), &s.screen.Items) != nil {
+	if json.Unmarshal(unsafe.Slice((*byte)(unsafe.Pointer(data)), int(length)), &o.Items) != nil {
 		return errVision
 	}
 	return nil

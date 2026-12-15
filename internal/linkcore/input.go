@@ -30,6 +30,13 @@ func runInput(ctx context.Context, device ios.DeviceEntry, request VideoRequest,
 }
 
 func serveInput(ctx context.Context, device ios.DeviceEntry, request VideoRequest, input <-chan VideoAction, emit func(Response) error, conn touchChannel, handle uint64) error {
+	var still func(context.Context) ([]byte, error)
+	var finishStill func()
+	defer func() {
+		if finishStill != nil {
+			finishStill()
+		}
+	}()
 	finger := contact{conn: conn, handle: handle}
 	defer finger.release()
 	var limit *time.Timer
@@ -86,6 +93,29 @@ func serveInput(ctx context.Context, device ios.DeviceEntry, request VideoReques
 			}
 			if finger.receipt != nil {
 				return coded("touch_interrupted", "finish the active touch before another action", nil)
+			}
+			if request.Native && action.Action == "screenshot" {
+				var err error
+				if still == nil {
+					still, finishStill, err = openScreenshotReader(ctx, device)
+				}
+				var data []byte
+				if err == nil {
+					read, stop := context.WithTimeout(ctx, 6*time.Second)
+					data, err = still(read)
+					stop()
+					if err == nil && (len(data) == 0 || len(data) > maxScreenshotBytes) {
+						err = coded("capture_invalid_image", "invalid PNG size", nil)
+					}
+					if err != nil {
+						finishStill()
+						still, finishStill, data = nil, nil, nil
+					}
+				}
+				if e := emit(Response{Event: "control_reply", OK: err == nil, ErrorCode: errorCode(err), ImageBytes: len(data), ScreenshotPNG: data}); e != nil {
+					return e
+				}
+				continue
 			}
 			if action.Action == "tree" {
 				tree, err := owner.inspector.read(ctx, device)

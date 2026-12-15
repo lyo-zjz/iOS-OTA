@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -221,7 +223,7 @@ func TestControlNativeNoVideo(t *testing.T) {
 	now := time.Now()
 	seen := map[string]bool{}
 	reject := []string{
-		`{"jsonrpc":"2.0","id":1,"method":"frame","params":{"output":"/tmp/frame.png"}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"frame","params":{"output":"relative.png"}}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tap","params":{"text":"Hello"}}`,
 	}
 	for _, req := range reject {
@@ -264,5 +266,46 @@ func TestNativeSessionProtocol(t *testing.T) {
 		if _, err := parseControl(strings.Fields("--profile private " + arguments)); err == nil {
 			t.Fatal(arguments)
 		}
+	}
+}
+
+func TestNativeExplicitStillOnly(t *testing.T) {
+	c := controller{generation: 1, native: true, actions: make(chan linkcore.VideoAction, 1), receipts: make(chan linkcore.Response, 1)}
+	raw, err := base64.StdEncoding.DecodeString(redBlueFrames["h264"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var display videoDisplay
+	defer display.close()
+	if _, _, err = display.decode(linkcore.VideoFrame{Sequence: 1, Codec: "h264", ReceivedAt: time.Now()}, raw); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src.png")
+	if _, _, err = display.snapshot(src); err != nil {
+		t.Fatal(err)
+	}
+	png, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "still.png")
+	for i := 0; i < 2; i++ {
+		c.receipts <- linkcore.Response{OK: true, Event: "control_reply", Generation: 1, ImageBytes: len(png), ScreenshotPNG: png}
+		params, _ := json.Marshal(map[string]string{"output": file})
+		_, err = c.execute(t.Context(), rpcRequest{Method: "frame", Params: params})
+		if (i == 0) != (err == nil) {
+			t.Fatalf("overwrite boundary %v", err)
+		}
+		if a := <-c.actions; a.Action != "screenshot" || a.Value != "" {
+			t.Fatal("wrong still request or leaked output")
+		}
+	}
+	saved, err := os.ReadFile(file)
+	if err != nil || !bytes.Equal(saved, png) {
+		t.Fatal("changed PNG")
+	}
+	if c.display.decoder != nil {
+		t.Fatal("decoder created in native session")
 	}
 }

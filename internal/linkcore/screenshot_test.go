@@ -1,9 +1,11 @@
 package linkcore
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"hash/crc32"
 	"image"
@@ -215,6 +217,41 @@ func TestScreenshotRejectsExcessiveDecodedSizeBeforeDecode(t *testing.T) {
 		}
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatal("oversized image created output")
+		}
+	}
+}
+
+func TestNativeStillFraming(t *testing.T) {
+	data := samplePNG(t)
+	action := VideoAction{Action: "screenshot"}
+	native := VideoRequest{Native: true, Interactive: true, Control: true, Seconds: 30}
+	video := VideoRequest{Interactive: true, Control: true, Seconds: 30}
+	if action.validateFor(native) != nil || action.validateFor(video) == nil {
+		t.Fatal("still boundary")
+	}
+	for _, test := range []struct {
+		request VideoRequest
+		size    int
+		ok      bool
+	}{
+		{native, len(data), true}, {video, len(data), false}, {native, len(data) + 2, false}, {native, -1, false}, {native, maxScreenshotBytes + 1, false},
+	} {
+		var wire bytes.Buffer
+		enc := json.NewEncoder(&wire)
+		enc.Encode(Response{Event: "control_reply", Generation: 4, ImageBytes: test.size, OK: true})
+		wire.Write(data)
+		if test.ok {
+			enc.Encode(Response{Generation: 4, Event: "video_finished", OK: true, Final: true})
+		}
+		received := false
+		err := readVideo(bufio.NewReader(&wire), test.request, func(r Response) error {
+			if !r.Final {
+				received = bytes.Equal(r.ScreenshotPNG, data)
+			}
+			return nil
+		})
+		if (err == nil) != test.ok || received != test.ok {
+			t.Fatalf("framing %+v %v", test, err)
 		}
 	}
 }

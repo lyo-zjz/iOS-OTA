@@ -212,7 +212,7 @@ func TestVideoClientRejectsInvalidFraming(t *testing.T) {
 				t.Fatal(err)
 			}
 			buf.WriteString(tail)
-			if err := readVideo(bufio.NewReader(&buf), false, func(Response) error { t.Fatal("accepted invalid frame"); return nil }); err == nil {
+			if err := readVideo(bufio.NewReader(&buf), VideoRequest{Audio: false}, func(Response) error { t.Fatal("accepted invalid frame"); return nil }); err == nil {
 				t.Fatal("no error")
 			}
 		}
@@ -260,7 +260,7 @@ func TestVideoLeaseAndCancellation(t *testing.T) {
 				t.Fatal(err)
 			}
 			var final Response
-			err := readVideo(bufio.NewReader(client), false, func(r Response) error {
+			err := readVideo(bufio.NewReader(client), VideoRequest{Audio: false}, func(r Response) error {
 				if r.Final {
 					final = r
 					return nil

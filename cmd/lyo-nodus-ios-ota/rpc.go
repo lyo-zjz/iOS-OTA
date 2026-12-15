@@ -209,11 +209,17 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 	}
 	switch r.Method {
 	case "stop", "read", "tree":
-		if !strictObject(r.Params, &struct{}{}) {
+		var options struct {
+			Source string `json:"source,omitempty"`
+		}
+		if !strictObject(r.Params, &options) || options.Source != "" && (r.Method != "read" || !c.native || options.Source != "vision") {
 			return nil, errParams
 		}
 		if r.Method == "stop" {
 			return true, nil
+		}
+		if options.Source == "vision" {
+			return c.still(ctx, "")
 		}
 		if c.native || r.Method == "tree" {
 			return c.nativeRead(ctx, time.Time{})
@@ -241,14 +247,14 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 		o.Items = o.find(p.selector)
 		return o, nil
 	case "frame":
-		if c.native {
-			return nil, errParams
-		}
 		var p struct {
 			Output string `json:"output"`
 		}
 		if !strictObject(r.Params, &p) || !filepath.IsAbs(p.Output) || filepath.Ext(p.Output) != ".png" {
 			return nil, errParams
+		}
+		if c.native {
+			return c.still(ctx, p.Output)
 		}
 		f, n, err := c.display.snapshot(p.Output)
 		if err != nil {

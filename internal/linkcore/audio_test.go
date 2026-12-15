@@ -111,7 +111,7 @@ func TestFramedAudio(t *testing.T) {
 		b.Write([]byte{0, 10, 32, 255})
 		enc.Encode(Response{OK: true, Generation: 1, Event: "video_finished", Final: true})
 		received := false
-		err := readVideo(bufio.NewReader(&b), valid, func(r Response) error {
+		err := readVideo(bufio.NewReader(&b), VideoRequest{Audio: valid}, func(r Response) error {
 			if !r.Final {
 				received = bytes.Equal(r.MediaData, []byte{0, 10, 32, 255})
 			}
@@ -131,7 +131,7 @@ func TestFramedAudio(t *testing.T) {
 		var b bytes.Buffer
 		json.NewEncoder(&b).Encode(r)
 		b.WriteString("x")
-		if err := readVideo(bufio.NewReader(&b), true, func(Response) error { t.Fatal("accepted invalid audio"); return nil }); err == nil {
+		if err := readVideo(bufio.NewReader(&b), VideoRequest{Audio: true}, func(Response) error { t.Fatal("accepted invalid audio"); return nil }); err == nil {
 			t.Fatal("malformed audio framing")
 		}
 	}

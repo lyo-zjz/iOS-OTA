@@ -1,6 +1,6 @@
 # Remote Capture
 
-Document revision: 2.2.0
+Document revision: 2.3.0
 Revised: 2026-12-15
 Status: current iOS OTA capture contract
 
@@ -21,6 +21,10 @@ Direct scrolling uses the paired developer service on iOS 27. The separate
 native test workflow requires a signed test bundle. Test methods and XCTest queries belong
 to the runner. [Control](control.md) handles live recognition and remote
 accessibility inspection on the Mac.
+
+For agents operating during a display conflict, [native
+Control](control.md#one-image-without-display-sharing) can request a single
+image on demand without giving up its input session.
 
 ## Video
 

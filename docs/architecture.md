@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.5.0`
+Document revision: `2.6.0`
 
 Revised: `2026-12-15`
 
@@ -18,6 +18,13 @@ Control can also own only the touch and accessibility channels. This
 mode sends no display request, opens no media socket and requires no
 decoder. The Mac still holds one serialized input lease. Interactive
 sessions release input when stopped, even if a media operation failed.
+
+Explicit native still requests lazily open an Instruments screenshot reader
+on the same verified transport. The reader belongs to this client. It
+closes on cancellation, error or session end. The owner socket carries one
+length-delimited PNG per request. The client validates dimensions before
+decoding. Recognition runs on the Mac and the daemon never accepts a
+path. This request has no display or system audio stream.
 
 Control uses the pinned button and pasteboard encoders, with device
 connections bounded by the input session. Keyboard reports remain local
