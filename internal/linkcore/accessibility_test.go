@@ -110,3 +110,23 @@ func TestNativeLeaseRequiresControl(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFreshEditorAttributes(t *testing.T) {
+	test := func(bits int, visible, enabled bool, id string, want bool) {
+		t.Helper()
+		builder := axBuilder{objects: []any{"$null"}, classes: map[string]plist.UID{}}
+		ref := builder.dict(25, builder.put("draft"), 27, builder.put(enabled), 32, builder.put(visible), 77, builder.put(bits))
+		data, _ := plist.Marshal(map[string]any{"$objects": builder.objects, "$top": map[string]any{"root": ref}}, plist.BinaryFormat)
+		a, raw, err := openAX(data)
+		if err != nil || a.editorMatches(raw, id) != want {
+			t.Fatalf("traits %d enabled %v visible %v match %v", bits, enabled, visible, want)
+		}
+	}
+	editing := 1<<18 | 1<<21
+	test(editing, true, true, "draft", true)
+	test(editing|1<<24, true, true, "draft", false)
+	test(editing, false, true, "draft", false)
+	test(editing, true, false, "draft", false)
+	test(1<<18, true, true, "draft", false)
+	test(editing, true, true, "different", false)
+}

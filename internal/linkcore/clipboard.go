@@ -116,7 +116,7 @@ func paste(ctx context.Context, board textBoard, value string, send func() error
 	}
 	defer func() {
 		if result.Outcome != "not_sent" {
-			time.Sleep(350 * time.Millisecond)
+			time.Sleep(120 * time.Millisecond)
 		}
 		current, e := fetchCopy(board)
 		if e != nil || current.count != temp.count || !current.sameItems(temp) {

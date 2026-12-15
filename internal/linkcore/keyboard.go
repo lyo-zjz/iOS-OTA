@@ -214,12 +214,8 @@ func (owner *inputOwner) sendKeyboard(ctx context.Context, a VideoAction, result
 	if d := time.Until(k.ready); d > 0 && !grace(ctx, d) {
 		return coded("keyboard_interrupted", "keyboard setup interrupted", nil)
 	}
-	tree, err := owner.inspector.read(ctx, owner.device)
-	if err != nil {
+	if err := owner.inspector.confirmFocus(ctx, owner.device, a.Identifier); err != nil {
 		return err
-	}
-	if !focusedField(tree, a.Identifier) {
-		return coded("field_unavailable", "select one editable, non-secure field first", nil)
 	}
 	press := func(p keyPress) error {
 		if ctx.Err() != nil {

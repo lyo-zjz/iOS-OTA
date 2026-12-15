@@ -64,6 +64,7 @@ func runInput(ctx context.Context, device ios.DeviceEntry, request VideoRequest,
 				}
 				continue
 			}
+			owner.inspector.editor = axToken{}
 			gesture, err := action.gesture()
 			if err != nil {
 				return err
@@ -147,6 +148,7 @@ func (owner *inputOwner) input(ctx context.Context, action VideoAction) Response
 	var err error
 	switch action.Action {
 	case "button":
+		owner.inspector.editor = axToken{}
 		buttonCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 		defer stop()
 		result.Outcome = "unknown"

@@ -19,6 +19,7 @@ import (
 const (
 	axApplication = 1
 	axSnapshot    = 2
+	axField       = 5
 	axHit         = 6
 	attrSnapshot  = 52
 )
@@ -81,6 +82,13 @@ func buildAXRequest(kind int, token axToken, point [2]float64) ([]byte, error) {
 		params = b.dict("point", p, "displayId", b.put(0))
 	case axApplication:
 		params = b.dict("pid", b.put(token.pid))
+	case axField:
+		translation = b.token(token)
+		var ids []plist.UID
+		for _, id := range []int{25, 27, 32, 77} {
+			ids = append(ids, b.put(id))
+		}
+		params = b.dict("attributes", b.object("NSArray", map[string]any{"NS.objects": ids}))
 	case axSnapshot:
 		attr = attrSnapshot
 		translation = b.token(token)
@@ -141,6 +149,9 @@ func (c axClient) ask(ctx context.Context, kind int, t axToken) (axArchive, any,
 			if a.number(a.field(root, "error")) != 0 {
 				return nil, nil, coded("tree_refused", "the phone refused a control query", nil)
 			}
+			if kind == axField && a.key(a.field(root, "associatedTranslationObject")) != t.axKey {
+				return nil, nil, coded("field_changed", "field identity changed", nil)
+			}
 			if kind == axSnapshot && (a.number(a.field(root, "attribute")) != attrSnapshot || a.key(a.field(root, "associatedTranslationObject")) != t.axKey) {
 				return nil, nil, coded("tree_changed", "application root changed", nil)
 			}
@@ -189,9 +200,12 @@ func displaySize(info map[string]any) (width, height float64, err error) {
 	return width, height, nil
 }
 
-// The input owner serializes requests. Only transports survive a read.
+// The input owner serializes requests. Never cache the previous screen.
 // A deadline or protocol error retires both connections and their inbox.
 type inspector struct {
+	root   axToken
+	editor axToken
+
 	service  *deviceinfo.Connection
 	client   axClient
 	lifetime context.Context
@@ -231,16 +245,7 @@ func (i *inspector) read(parent context.Context, device ios.DeviceEntry) (tree *
 			return nil, coded("display_info_failed", "could not open device information", err)
 		}
 	}
-	info, err := i.service.GetDisplayInfo()
-	if err != nil {
-		return nil, coded("display_info_failed", "display metadata is unavailable", err)
-	}
-	w, h, err := displaySize(info)
-	if err != nil {
-		return nil, err
-	}
 	c := &i.client
-	c.point = [2]float64{w / 2, h / 4}
 	if c.conn == nil {
 		c.inbox = make(accessibilityInbox, 8)
 		c.conn, err = dtx.NewTunnelConnectionWithDispatcher(ctx, device, accessibilityService, c.inbox)
@@ -255,14 +260,43 @@ func (i *inspector) read(parent context.Context, device ios.DeviceEntry) (tree *
 	for range len(c.inbox) {
 		<-c.inbox
 	}
-	start, err := c.target(ctx, axHit, axToken{})
+	// Display metadata and hit testing use independent services. The first
+	// read establishes geometry. Subsequent reads check it concurrently.
+	var start axToken
+	var hitErr error
+	var finished chan struct{}
+	if c.point != [2]float64{} {
+		finished = make(chan struct{})
+		go func() { defer close(finished); start, hitErr = c.target(ctx, axHit, axToken{}) }()
+	}
+	info, err := i.service.GetDisplayInfo()
+	if finished != nil {
+		<-finished
+	}
+	if err != nil {
+		return nil, coded("display_info_failed", "display metadata is unavailable", err)
+	}
+	w, h, err := displaySize(info)
 	if err != nil {
 		return nil, err
 	}
-	root, err := c.target(ctx, axApplication, start)
-	if err != nil {
-		return nil, err
+	pt := [2]float64{w / 2, h / 4}
+	if finished == nil {
+		c.point = pt
+		start, hitErr = c.target(ctx, axHit, axToken{})
+	} else if pt != c.point {
+		return nil, coded("tree_geometry", "display bounds changed", nil)
 	}
+	if hitErr != nil {
+		return nil, hitErr
+	}
+	if i.root.pid != start.pid {
+		i.root, err = c.target(ctx, axApplication, start)
+		if err != nil {
+			return nil, err
+		}
+	}
+	root := i.root
 	a, view, err := c.ask(ctx, axSnapshot, root)
 	if err != nil {
 		return nil, err
@@ -279,5 +313,60 @@ func (i *inspector) read(parent context.Context, device ios.DeviceEntry) (tree *
 	if end.pid != start.pid {
 		return nil, coded("tree_changed", "a different app became active", nil)
 	}
+	i.editor = axToken{}
+	if focusedField(tree, "") {
+		attributes := a.numericFields(a.field(view, attributesKey))
+		i.editor = a.token(a.field(attributes[3002], elementKey))
+	}
 	return tree, nil
+}
+
+func (i *inspector) confirmFocus(parent context.Context, device ios.DeviceEntry, identifier string) (err error) {
+	unavailable := coded("field_unavailable", "select one editable, non-secure field first", nil)
+	if i.editor.pid == 0 {
+		tree, e := i.read(parent, device)
+		if e != nil {
+			return e
+		}
+		if !focusedField(tree, identifier) {
+			return unavailable
+		}
+		return nil
+	}
+	if parent.Err() != nil {
+		return unavailable
+	}
+	stop := time.AfterFunc(3*time.Second, i.cancel)
+	defer func() {
+		if !stop.Stop() || err != nil || i.lifetime.Err() != nil {
+			i.close()
+		}
+	}()
+	c := &i.client
+	for range len(c.inbox) {
+		<-c.inbox
+	}
+	hit, e := c.target(i.lifetime, axHit, axToken{})
+	if e != nil {
+		return e
+	}
+	if hit.pid != i.editor.pid {
+		return unavailable
+	}
+	a, answer, e := c.ask(i.lifetime, axField, i.editor)
+	if e != nil {
+		return e
+	}
+	if !a.editorMatches(answer, identifier) {
+		return unavailable
+	}
+	return nil
+}
+
+func (a axArchive) editorMatches(v any, identifier string) bool {
+	fields := a.numericFields(v)
+	traits := a.number(fields[77])
+	return traits&(1<<21) != 0 && traits&((1<<24)|(1<<8)) == 0 &&
+		traits&((1<<18)|(1<<10)) != 0 && a.number(fields[27]) == 1 && a.number(fields[32]) == 1 &&
+		(identifier == "" || a.text(fields[25]) == identifier)
 }
