@@ -149,7 +149,9 @@ func (c axClient) ask(ctx context.Context, kind int, t axToken) (axArchive, any,
 			if a.number(a.field(root, "error")) != 0 {
 				return nil, nil, coded("tree_refused", "the phone refused a control query", nil)
 			}
-			if kind == axField && a.key(a.field(root, "associatedTranslationObject")) != t.axKey {
+			// Single-field batches on iOS 27 may omit the associated object.
+			// Only this request is outstanding and a timed-out inbox is retired.
+			if token := a.field(root, "associatedTranslationObject"); kind == axField && token != nil && a.key(token) != t.axKey {
 				return nil, nil, coded("field_changed", "field identity changed", nil)
 			}
 			if kind == axSnapshot && (a.number(a.field(root, "attribute")) != attrSnapshot || a.key(a.field(root, "associatedTranslationObject")) != t.axKey) {
@@ -205,6 +207,7 @@ func displaySize(info map[string]any) (width, height float64, err error) {
 type inspector struct {
 	root   axToken
 	editor axToken
+	probe  [2]float64
 
 	service  *deviceinfo.Connection
 	client   axClient
@@ -317,6 +320,12 @@ func (i *inspector) read(parent context.Context, device ios.DeviceEntry) (tree *
 	if focusedField(tree, "") {
 		attributes := a.numericFields(a.field(view, attributesKey))
 		i.editor = a.token(a.field(attributes[3002], elementKey))
+		for _, node := range tree.Nodes {
+			if node.Focused {
+				b := node.Bounds
+				i.probe = [2]float64{w * (b[0] + b[2]*.5), h * (b[1] + b[3]*.5)}
+			}
+		}
 	}
 	return tree, nil
 }
@@ -346,11 +355,13 @@ func (i *inspector) confirmFocus(parent context.Context, device ios.DeviceEntry,
 	for range len(c.inbox) {
 		<-c.inbox
 	}
-	hit, e := c.target(i.lifetime, axHit, axToken{})
+	field := *c
+	field.point = i.probe
+	hit, e := field.target(i.lifetime, axHit, axToken{})
 	if e != nil {
 		return e
 	}
-	if hit.pid != i.editor.pid {
+	if hit.axKey != i.editor.axKey {
 		return unavailable
 	}
 	a, answer, e := c.ask(i.lifetime, axField, i.editor)

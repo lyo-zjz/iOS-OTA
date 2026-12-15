@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.4.1 · 2026-12-15
+Revision 2.4.2 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -183,8 +183,10 @@ session start when typing is expected. Otherwise a first key or paste
 attaches it. This can hide the on-screen keyboard. Control reuses the
 attachment for subsequent keys, checks current focus before each write
 and releases the keyboard on exit. During consecutive edits the Mac
-retains only a local reference to the verified first responder. Before
-the next key, query the foreground hit and the field's current traits,
+retains only a local reference to the verified first responder. Use its center only for a read-only hit test. Require the same
+object before sending a new query. Batch replies can omit the associated
+object. Keep only one request outstanding, reject conflicting identifiers
+and retire the channel on timeout. Check current traits,
 identity, visibility and editing state. A changed or ambiguous target
 stops the operation. The next inspection returns a new observation. No background clipboard polling or
 keyboard survives a session. Text entry and submission remain separate.
