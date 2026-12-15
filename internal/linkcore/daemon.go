@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/danielpaulus/go-ios/ios/testmanagerd"
+	"github.com/google/uuid"
 )
 
 const (
@@ -37,6 +38,8 @@ type Daemon struct {
 	operationMu    sync.Mutex
 	state          string
 	generation     uint64
+	sessionID      string
+	connectedAt    time.Time
 	sessionLosses  uint64
 	installCount   uint64
 	uninstallCount uint64
@@ -47,6 +50,7 @@ type Daemon struct {
 }
 
 type sessionHandle interface {
+	Services(context.Context) (Services, error)
 	Video(context.Context, VideoRequest, <-chan SwipeRequest, func(Response) error) (VideoStats, error)
 	Swipe(context.Context, SwipeRequest) (SwipeReceipt, error)
 	OpenLocation(context.Context) (locationDriver, error)
@@ -88,7 +92,12 @@ func NewDaemon(config Config, profilePath string) (*Daemon, error) {
 func (d *Daemon) Snapshot() Snapshot {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
+	var status *Continuity
+	if d.session != nil && d.sessionID != "" {
+		status = &Continuity{SessionID: d.sessionID, ConnectedAt: d.connectedAt.UTC(), ConnectedMS: time.Since(d.connectedAt).Milliseconds()}
+	}
 	return Snapshot{
+		Continuity:     status,
 		State:          d.state,
 		Generation:     d.generation,
 		SessionLosses:  d.sessionLosses,
@@ -131,6 +140,8 @@ func (d *Daemon) establish(ctx context.Context) {
 	}
 	d.mu.Lock()
 	d.session = session
+	d.sessionID = uuid.NewString()
+	d.connectedAt = time.Now()
 	d.generation++
 	d.state = StateActive
 	d.lastErrorCode = ""
@@ -358,6 +369,8 @@ func (d *Daemon) handleConnection(ctx context.Context, connection net.Conn) {
 		if err := encoder.Encode(result); err == nil {
 			_, _ = connection.Write(result.ScreenshotPNG)
 		}
+	case "services":
+		_ = encoder.Encode(d.services(ctx))
 	case "status":
 		_ = encoder.Encode(snapshotResponse(d.Snapshot()))
 	case "app-read":

@@ -24,12 +24,15 @@ type Request struct {
 }
 
 type Response struct {
-	Frame       *VideoFrame        `json:"frame,omitempty"`
-	FrameData   []byte             `json:"-"`
-	Video       *VideoStats        `json:"video,omitempty"`
-	Swipe       *SwipeReceipt      `json:"swipe,omitempty"`
-	Observation *SampleObservation `json:"observation,omitempty"`
-	Summary     *SampleSummary     `json:"summary,omitempty"`
+	*Continuity
+	Services      *Services          `json:"services,omitempty"`
+	DaemonVersion string             `json:"daemon_version,omitempty"`
+	Frame         *VideoFrame        `json:"frame,omitempty"`
+	FrameData     []byte             `json:"-"`
+	Video         *VideoStats        `json:"video,omitempty"`
+	Swipe         *SwipeReceipt      `json:"swipe,omitempty"`
+	Observation   *SampleObservation `json:"observation,omitempty"`
+	Summary       *SampleSummary     `json:"summary,omitempty"`
 	*AppReadback
 	ResultPath      string `json:"result_path,omitempty"`
 	TestCount       int    `json:"test_count,omitempty"`
@@ -53,6 +56,7 @@ type Response struct {
 }
 
 type Snapshot struct {
+	*Continuity
 	State          string
 	Generation     uint64
 	SessionLosses  uint64
@@ -71,6 +75,8 @@ func snapshotResponse(snapshot Snapshot) Response {
 		OK:             true,
 		Final:          true,
 		Event:          "status",
+		Continuity:     snapshot.Continuity,
+		DaemonVersion:  ModuleVersion,
 		State:          snapshot.State,
 		Generation:     snapshot.Generation,
 		SessionLosses:  snapshot.SessionLosses,
@@ -264,7 +270,7 @@ func validateCommand(request Request) error {
 		return coded("control_request_invalid", "test_run is only valid for run-tests", nil)
 	}
 	switch request.Command {
-	case "status", "stop", "screenshot":
+	case "status", "stop", "screenshot", "services":
 		if request.AppPath != "" || request.BundleIdentifier != "" {
 			return coded("control_request_invalid", fmt.Sprintf("%s does not accept an operation target", request.Command), nil)
 		}

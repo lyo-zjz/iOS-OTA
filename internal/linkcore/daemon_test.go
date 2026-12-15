@@ -14,6 +14,7 @@ import (
 )
 
 type fakeSession struct {
+	services     func(context.Context) (Services, error)
 	video        func(context.Context, VideoRequest, <-chan SwipeRequest, func(Response) error) (VideoStats, error)
 	swipe        func(context.Context, SwipeRequest) (SwipeReceipt, error)
 	sample       func(context.Context, SampleRequest, func(SampleObservation) error) (SampleSummary, error)
@@ -25,6 +26,13 @@ type fakeSession struct {
 	uninstall    func(context.Context, string) error
 	readApp      func(context.Context, string) (*AppIdentity, error)
 	installedApp *AppIdentity
+}
+
+func (s *fakeSession) Services(ctx context.Context) (Services, error) {
+	if s.services != nil {
+		return s.services(ctx)
+	}
+	return Services{Video: true, Touch: true}, nil
 }
 
 func (s *fakeSession) OpenLocation(context.Context) (locationDriver, error) {

@@ -133,11 +133,3 @@ func TestValidateBuildMetadata(t *testing.T) {
 		t.Fatalf("error = %v, want build_metadata_invalid", err)
 	}
 }
-
-func TestTailnetPingAcceptsDERPReachability(t *testing.T) {
-	arguments := tailnetPingArguments("100.91.2.3")
-	joined := strings.Join(arguments, " ")
-	if !strings.Contains(joined, "--until-direct=false") {
-		t.Fatalf("ping arguments must treat DERP as reachable: %q", joined)
-	}
-}

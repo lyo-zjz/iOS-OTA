@@ -8,6 +8,7 @@ import (
 type statusReader func(context.Context) (Response, error)
 
 type watchSignature struct {
+	sessionID      string
 	state          string
 	generation     uint64
 	sessionLosses  uint64
@@ -93,6 +94,9 @@ func watchStatus(ctx context.Context, interval time.Duration, read statusReader,
 			installCount:   response.InstallCount,
 			uninstallCount: response.UninstallCount,
 			lastErrorCode:  response.LastErrorCode,
+		}
+		if response.Continuity != nil {
+			signature.sessionID = response.SessionID
 		}
 		if !havePrevious || signature != previous {
 			response.OK = true
