@@ -69,7 +69,8 @@ func (d *Daemon) screenshot(ctx context.Context) (Response, error) {
 		return Response{}, coded("session_busy", "another operation owns the device session", nil)
 	}
 	defer d.operationMu.Unlock()
-	session := d.currentSession()
+	ctx, session, release := d.bindOperation(ctx)
+	defer release()
 	if session == nil {
 		return Response{}, coded("session_not_active", "no existing RemotePairing session is available", nil)
 	}
@@ -77,6 +78,7 @@ func (d *Daemon) screenshot(ctx context.Context) (Response, error) {
 	defer cancel()
 	// A capture error does not change installation readiness or close the tunnel.
 	data, err := session.Screenshot(captureCtx)
+	err = operationError(ctx, err)
 	if err != nil {
 		return Response{}, err
 	}

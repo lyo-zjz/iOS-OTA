@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"sync"
+	"syscall"
 
 	"github.com/danielpaulus/go-ios/ios"
 	"github.com/danielpaulus/go-ios/ios/installationproxy"
@@ -21,12 +23,12 @@ type Session struct {
 
 func classifyTunnelError(err error) error {
 	message := strings.ToLower(err.Error())
+	var netErr net.Error
 	switch {
-	case strings.Contains(message, "connection refused"),
-		strings.Contains(message, "dial timed out"),
-		strings.Contains(message, "i/o timeout"),
-		strings.Contains(message, "no route to host"):
-		return coded("remote_pairing_cold", "Tailnet is reachable but iOS exposes no usable RemotePairing listener", err)
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return coded("remote_pairing_cold", "the configured endpoint refused the connection", err)
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, syscall.EHOSTUNREACH), errors.Is(err, syscall.ENETUNREACH), errors.As(err, &netErr) && netErr.Timeout():
+		return coded("route_unavailable", "the configured endpoint did not respond on this network path", err)
 	case strings.Contains(message, "pair verification failed"), strings.Contains(message, "saved identity was rejected"):
 		return coded("pair_verify_failed", "the endpoint rejected the configured pairing record", err)
 	default:

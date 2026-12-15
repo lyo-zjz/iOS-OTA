@@ -343,3 +343,66 @@ func TestMediaErrorsAreScoped(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Exercise the actual outer loss watcher. Calling loseSession directly
+// would bypass the lock ordering that matters during a long control lease.
+func TestTransportLossInterruptsControlBeforeReacquire(t *testing.T) {
+	d := testDaemon(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	first := &fakeSession{done: make(chan error, 1)}
+	second := &fakeSession{done: make(chan error, 1)}
+	ready := make(chan struct{})
+	exited := make(chan struct{})
+	first.video = func(ctx context.Context, _ VideoRequest, _ <-chan VideoAction, _ func(Response) error) (VideoStats, error) {
+		close(ready)
+		<-ctx.Done()
+		close(exited)
+		return VideoStats{}, context.Cause(ctx)
+	}
+	count := 0
+	d.openSession = func(context.Context, Config) (sessionHandle, error) {
+		count++
+		if count == 1 {
+			return first, nil
+		}
+		select {
+		case <-exited:
+		default:
+			t.Error("new connection before previous operation ended")
+		}
+		return second, nil
+	}
+	d.establish(ctx)
+	before := d.Snapshot()
+	stopped := make(chan struct{})
+	go func() { d.connectionLoop(ctx); close(stopped) }()
+	server, client := net.Pipe()
+	defer client.Close()
+	go d.handleConnection(ctx, server)
+	req := Request{Command: "video", Video: &VideoRequest{Seconds: 1800, Interactive: true, Control: true, Native: true}}
+	if err := json.NewEncoder(client).Encode(req); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ready:
+	case <-time.After(time.Second):
+		t.Fatal("operation not admitted")
+	}
+	first.done <- io.EOF
+	client.SetReadDeadline(time.Now().Add(900 * time.Millisecond))
+	var reply Response
+	if err := json.NewDecoder(client).Decode(&reply); err != nil || reply.ErrorCode != "session_lost" {
+		t.Fatalf("outer loss blocked behind live control: %v / %s", err, reply.ErrorCode)
+	}
+	deadline := time.Now().Add(time.Second)
+	for d.Snapshot().Generation != 2 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	after := d.Snapshot()
+	cancel()
+	<-stopped
+	if after.State != StateActive || after.SessionLosses != 1 || after.Generation != 2 || after.SessionID == before.SessionID || first.closed.Load() != 1 || count != 2 {
+		t.Fatal("incorrect recovery boundary")
+	}
+}

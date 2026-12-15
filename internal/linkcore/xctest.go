@@ -212,7 +212,8 @@ func (d *Daemon) runTests(ctx context.Context, request TestRunRequest) (Response
 		return Response{}, coded("session_busy", "another operation owns the device session", nil)
 	}
 	defer d.operationMu.Unlock()
-	session := d.currentSession()
+	ctx, session, release := d.bindOperation(ctx)
+	defer release()
 	if session == nil {
 		return Response{}, coded("session_not_active", "no existing RemotePairing session is available", nil)
 	}
@@ -233,7 +234,7 @@ func (d *Daemon) runTests(ctx context.Context, request TestRunRequest) (Response
 	defer cancel()
 	result.Suites, err = session.RunTests(testCtx, request, log, attachments)
 	if testCtx.Err() != nil {
-		err = testCtx.Err()
+		err = context.Cause(testCtx)
 	}
 	if err == nil {
 		err = verifyTestEvidence(&result, request, attachments)

@@ -45,7 +45,7 @@ type Daemon struct {
 	uninstallCount uint64
 	lastErrorCode  string
 	session        sessionHandle
-	endVideo       context.CancelCauseFunc
+	endOperation   context.CancelCauseFunc
 	cancel         context.CancelFunc
 }
 
@@ -121,6 +121,30 @@ func (d *Daemon) currentSession() sessionHandle {
 	return d.session
 }
 
+// The caller holds operationMu. Register cancellation under the lock
+// that detaches the transport. Signalling loss cannot wait on the client
+// that owns operationMu for the duration of its control session.
+func (d *Daemon) bindOperation(parent context.Context) (context.Context, sessionHandle, func()) {
+	ctx, cancel := context.WithCancelCause(parent)
+	d.mu.Lock()
+	session := d.session
+	d.endOperation = cancel
+	d.mu.Unlock()
+	return ctx, session, func() {
+		d.mu.Lock()
+		d.endOperation = nil
+		d.mu.Unlock()
+		cancel(nil)
+	}
+}
+
+func operationError(ctx context.Context, err error) error {
+	if cause := context.Cause(ctx); errorCode(cause) == "session_lost" {
+		return cause
+	}
+	return err
+}
+
 func (d *Daemon) establish(ctx context.Context) {
 	d.operationMu.Lock()
 	defer d.operationMu.Unlock()
@@ -134,7 +158,7 @@ func (d *Daemon) establish(ctx context.Context) {
 	if err != nil {
 		code := errorCode(err)
 		d.setState(StateWaiting, code)
-		if code != "remote_pairing_cold" {
+		if code != "remote_pairing_cold" && code != "route_unavailable" {
 			slog.Warn(ServiceName+" acquisition failed", "errorCode", code)
 		}
 		return
@@ -159,8 +183,8 @@ func (d *Daemon) loseSession(generation uint64, err error) {
 	}
 	session := d.session
 	d.session = nil
-	if d.endVideo != nil {
-		d.endVideo(coded("session_lost", "video ended with its RemotePairing session", nil))
+	if d.endOperation != nil {
+		d.endOperation(coded("session_lost", "operation lost its RemotePairing session", nil))
 	}
 	d.state = StateLost
 	d.lastErrorCode = "session_lost"
@@ -184,13 +208,31 @@ func waitContext(ctx context.Context, duration time.Duration) bool {
 	}
 }
 
+func reacquireDelay(code string, previous, limit time.Duration) time.Duration {
+	switch code {
+	case "remote_pairing_cold", "route_unavailable":
+		if previous == 0 {
+			return min(limit, 250*time.Millisecond)
+		}
+		return min(limit, previous*2)
+	default:
+		return limit
+	}
+}
+
 func (d *Daemon) connectionLoop(ctx context.Context) {
+	var retry time.Duration
 	for ctx.Err() == nil {
 		if d.currentSession() == nil {
 			d.setState(StateWaiting, d.Snapshot().LastErrorCode)
 			d.establish(ctx)
-			if d.currentSession() == nil && !waitContext(ctx, d.config.RetryInterval()) {
-				return
+			if d.currentSession() == nil {
+				retry = reacquireDelay(d.Snapshot().LastErrorCode, retry, d.config.RetryInterval())
+				if !waitContext(ctx, retry) {
+					return
+				}
+			} else {
+				retry = 0
 			}
 			continue
 		}
@@ -206,14 +248,46 @@ func (d *Daemon) connectionLoop(ctx context.Context) {
 			if !ok && err == nil {
 				err = errors.New("outer userspace tunnel stopped")
 			}
-			d.operationMu.Lock()
 			d.loseSession(generation, err)
-			d.operationMu.Unlock()
 		}
 	}
 }
 
+func (d *Daemon) beginMutation(generation uint64, state string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.generation != generation {
+		return coded("session_lost", "request belongs to a previous connection", nil)
+	}
+	if d.session == nil {
+		return coded("session_not_active", "daemon is waiting for a usable RemotePairing listener", nil)
+	}
+	d.state, d.lastErrorCode = state, ""
+	return nil
+}
+
+func (d *Daemon) finishMutation(generation uint64, state string, err error) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.session == nil || d.generation != generation {
+		return coded("session_lost", "check the installed app before another request", err)
+	}
+	if err != nil {
+		d.state, d.lastErrorCode = StateRecovering, "service_unresponsive"
+		slog.Warn(ServiceName+" app operation failed", "generation", generation, "operation", state, "errorCode", errorCode(err))
+		return err
+	}
+	if state == StateInstalling {
+		d.installCount++
+	} else {
+		d.uninstallCount++
+	}
+	d.state, d.lastErrorCode = StateActive, ""
+	return nil
+}
+
 func (d *Daemon) install(ctx context.Context, appPath string, progress func(int, string)) (*AppIdentity, error) {
+	generation := d.Snapshot().Generation
 	validationCtx, validationCancel := context.WithTimeout(ctx, 30*time.Second)
 	app, err := d.validateApp(validationCtx, appPath)
 	validationCancel()
@@ -222,68 +296,55 @@ func (d *Daemon) install(ctx context.Context, appPath string, progress func(int,
 	}
 	d.operationMu.Lock()
 	defer d.operationMu.Unlock()
-	session := d.currentSession()
-	if session == nil {
-		return nil, coded("session_not_active", "daemon is waiting for a usable RemotePairing listener", nil)
+	ctx, session, release := d.bindOperation(ctx)
+	defer release()
+	if err := d.beginMutation(generation, StateInstalling); err != nil {
+		return nil, err
 	}
-	d.setState(StateInstalling, "")
 	installCtx, cancel := context.WithTimeout(ctx, d.config.InstallTimeout())
+	defer cancel()
 	installed, err := session.Install(installCtx, app, progress)
-	cancel()
 	if err == nil {
 		err = verifyInstalledApp(app.AppIdentity, installed)
 	}
-	if err != nil {
-		d.setState(StateRecovering, "service_unresponsive")
-		slog.Warn(ServiceName+" install service failed; retaining outer tunnel", "generation", d.Snapshot().Generation, "errorCode", errorCode(err))
+	if err = d.finishMutation(generation, StateInstalling, err); err != nil {
 		return nil, err
 	}
-	d.mu.Lock()
-	d.installCount++
-	d.state = StateActive
-	d.lastErrorCode = ""
-	d.mu.Unlock()
 	return installed, nil
 }
 
 func (d *Daemon) readApp(ctx context.Context, bundleIdentifier string) (*AppIdentity, error) {
-	// This is serialized with accepted installs and removals. An observer timeout
-	// never releases a running installation's ownership of the phone.
 	if !d.operationMu.TryLock() {
 		return nil, coded("operation_busy", "another phone operation is in progress", nil)
 	}
 	defer d.operationMu.Unlock()
-	readCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	session := d.currentSession()
+	ctx, session, release := d.bindOperation(ctx)
+	defer release()
 	if session == nil {
 		return nil, coded("session_not_active", "daemon is waiting for a usable RemotePairing listener", nil)
 	}
-	return session.ReadApp(readCtx, bundleIdentifier)
+	readCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	app, err := session.ReadApp(readCtx, bundleIdentifier)
+	if err = operationError(ctx, err); err != nil {
+		return nil, err
+	}
+	return app, nil
 }
 
 func (d *Daemon) uninstall(ctx context.Context, bundleIdentifier string) error {
+	generation := d.Snapshot().Generation
 	d.operationMu.Lock()
 	defer d.operationMu.Unlock()
-	session := d.currentSession()
-	if session == nil {
-		return coded("session_not_active", "daemon is waiting for a usable RemotePairing listener", nil)
-	}
-	d.setState(StateUninstalling, "")
-	uninstallCtx, cancel := context.WithTimeout(ctx, d.config.InstallTimeout())
-	err := session.Uninstall(uninstallCtx, bundleIdentifier)
-	cancel()
-	if err != nil {
-		d.setState(StateRecovering, "service_unresponsive")
-		slog.Warn(ServiceName+" uninstall service failed; retaining outer tunnel", "generation", d.Snapshot().Generation, "errorCode", errorCode(err))
+	ctx, session, release := d.bindOperation(ctx)
+	defer release()
+	if err := d.beginMutation(generation, StateUninstalling); err != nil {
 		return err
 	}
-	d.mu.Lock()
-	d.uninstallCount++
-	d.state = StateActive
-	d.lastErrorCode = ""
-	d.mu.Unlock()
-	return nil
+	uninstallCtx, cancel := context.WithTimeout(ctx, d.config.InstallTimeout())
+	defer cancel()
+	err := session.Uninstall(uninstallCtx, bundleIdentifier)
+	return d.finishMutation(generation, StateUninstalling, err)
 }
 
 func (d *Daemon) handleConnection(ctx context.Context, connection net.Conn) {
@@ -314,7 +375,8 @@ func (d *Daemon) handleConnection(ctx context.Context, connection net.Conn) {
 			return
 		}
 		defer d.operationMu.Unlock()
-		session := d.currentSession()
+		operationCtx, session, release := d.bindOperation(operationCtx)
+		defer release()
 		if session == nil {
 			_ = send(errorResponse(coded("session_not_active", "no active RemotePairing session", nil)))
 			return
@@ -322,6 +384,7 @@ func (d *Daemon) handleConnection(ctx context.Context, connection net.Conn) {
 		generation := d.Snapshot().Generation
 		if request.Command == "swipe" {
 			receipt, err := session.Swipe(operationCtx, *request.Swipe)
+			err = operationError(operationCtx, err)
 			result := Response{OK: true, Final: true, Event: "swipe_sent"}
 			if request.Swipe.Check {
 				result.Event = "swipe_ready"
@@ -337,6 +400,7 @@ func (d *Daemon) handleConnection(ctx context.Context, connection net.Conn) {
 		summary, err := session.Sample(operationCtx, *request.Sample, func(obs SampleObservation) error {
 			return send(Response{OK: true, Event: "sample", Observation: &obs, Generation: generation})
 		})
+		err = operationError(operationCtx, err)
 		result := Response{OK: true, Final: true, Event: "sampling_finished"}
 		if err != nil {
 			result = errorResponse(err)

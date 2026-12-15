@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.6.0`
+Document revision: `2.7.0`
 
 Revised: `2026-12-15`
 
@@ -125,6 +125,24 @@ only move and up reports until release. Never recheck the original
 image during a drag. The display should move. Browser and AppKit
 coalesce intermediate positions while a report is in flight, giving
 release priority. A ten-second lease bounds an abandoned touch.
+
+### Loss during an operation
+
+A daemon operation binds its cancellation to the current session under
+the state mutex. The outer tunnel observer detaches a failed session
+and cancels its operation without waiting for the operation mutex.
+Cleanup precedes the next authenticated acquisition. An old reply
+cannot reactivate a lost session. Installs and removals queued against
+an older generation cannot run on a replacement connection. Never replay
+device input or automatically resubmit a job. Existing location intent
+has its own lifecycle.
+
+Cold acquisition uses cancellable TCP dials. Keep handshake deadlines
+through listener creation and clear them on established transports.
+A refused endpoint and a network timeout are different observations.
+Use a short exponential delay for transport retries, capped at the
+configured interval. Pairing failures use the full configured interval.
+Only a new authenticated, identity-checked connection advances generation.
 
 ## Direct swipe
 

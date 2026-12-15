@@ -43,7 +43,8 @@ func (d *Daemon) inspect(parent context.Context, method string) Response {
 		return errorResponse(coded("session_busy", "another operation owns the device session", nil))
 	}
 	defer d.operationMu.Unlock()
-	session := d.currentSession()
+	parent, session, release := d.bindOperation(parent)
+	defer release()
 	if session == nil {
 		return errorResponse(coded("session_not_active", "no active RemotePairing session", nil))
 	}
@@ -63,7 +64,7 @@ func (d *Daemon) inspect(parent context.Context, method string) Response {
 		services, err = session.Services(ctx)
 		r.Services = &services
 	}
-	if err != nil {
+	if err = operationError(parent, err); err != nil {
 		return errorResponse(err)
 	}
 	return r

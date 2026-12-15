@@ -2156,7 +2156,7 @@ index baae3aa..1a4abab 100644
 -		golog.Info("Waiting for go-ios agent to be ready...", "module", logModule)
 +		golog.Info("Waiting for Link Core agent to be ready...", "module", logModule)
 diff --git a/ios/tunnel/tunnel_tcp.go b/ios/tunnel/tunnel_tcp.go
-index c4fabda..600c28b 100644
+index c4fabda..e2d38bf 100644
 --- a/ios/tunnel/tunnel_tcp.go
 +++ b/ios/tunnel/tunnel_tcp.go
 @@ -4,0 +5 @@ import (
@@ -2165,7 +2165,7 @@ index c4fabda..600c28b 100644
 +	"net"
 +	"strconv"
 +	"time"
-@@ -11,0 +16,80 @@ import (
+@@ -11,0 +16,86 @@ import (
 +// ConnectRemotePairingTCPUserspace establishes the iOS 18.2+ TLS-PSK tunnel
 +// through an explicit RemotePairing endpoint. This avoids usbmuxd and Bonjour
 +// discovery and exposes the tunnel through a local userspace TCP forwarder.
@@ -2177,10 +2177,14 @@ index c4fabda..600c28b 100644
 +		return Tunnel{}, fmt.Errorf("ConnectRemotePairingTCPUserspace: invalid RemotePairing port")
 +	}
 +
-+	controlConn, err := ios.DialTunnelTCP(net.JoinHostPort(address, strconv.Itoa(remotePairingPort)))
++	// Bound cold TCP acquisition independently of the live tunnel.
++	dialer := net.Dialer{Timeout: 3 * time.Second}
++	controlConn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(address, strconv.Itoa(remotePairingPort)))
 +	if err != nil {
 +		return Tunnel{}, fmt.Errorf("ConnectRemotePairingTCPUserspace: failed to connect to RemotePairing: %w", err)
 +	}
++	stopControl := context.AfterFunc(ctx, func() { _ = controlConn.Close() })
++	defer stopControl()
 +	handshakeDeadline := remotePairingHandshakeDeadline(ctx)
 +	if err := controlConn.SetDeadline(handshakeDeadline); err != nil {
 +		_ = controlConn.Close()
@@ -2191,21 +2195,23 @@ index c4fabda..600c28b 100644
 +		_ = ts.Close()
 +		return Tunnel{}, fmt.Errorf("ConnectRemotePairingTCPUserspace: pair verification failed: %w", err)
 +	}
-+	if err := controlConn.SetDeadline(time.Time{}); err != nil {
-+		_ = ts.Close()
-+		return Tunnel{}, fmt.Errorf("ConnectRemotePairingTCPUserspace: failed to clear handshake deadline: %w", err)
-+	}
-+
 +	tunnelPort, err := ts.createTcpTunnelListener()
 +	if err != nil {
 +		_ = ts.Close()
 +		return Tunnel{}, fmt.Errorf("ConnectRemotePairingTCPUserspace: failed to create TCP tunnel listener: %w", err)
 +	}
-+	dataConn, err := ios.DialTunnelTCP(net.JoinHostPort(address, strconv.Itoa(int(tunnelPort))))
++	if err := controlConn.SetDeadline(time.Time{}); err != nil {
++		_ = ts.Close()
++		return Tunnel{}, fmt.Errorf("ConnectRemotePairingTCPUserspace: failed to clear handshake deadline: %w", err)
++	}
++
++	dataConn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(address, strconv.Itoa(int(tunnelPort))))
 +	if err != nil {
 +		_ = ts.Close()
 +		return Tunnel{}, fmt.Errorf("ConnectRemotePairingTCPUserspace: failed to connect to TCP tunnel listener: %w", err)
 +	}
++	stopData := context.AfterFunc(ctx, func() { _ = dataConn.Close() })
++	defer stopData()
 +	if err := dataConn.SetDeadline(remotePairingHandshakeDeadline(ctx)); err != nil {
 +		_ = dataConn.Close()
 +		_ = ts.Close()

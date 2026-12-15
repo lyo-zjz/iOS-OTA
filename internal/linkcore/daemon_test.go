@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -404,5 +406,93 @@ func TestPrepareUnixListenerRejectsLiveOwner(t *testing.T) {
 	defer listener.Close()
 	if _, err := prepareUnixListener(socketPath); errorCode(err) != "ios_ota_already_running" {
 		t.Fatalf("error = %v, want ios_ota_already_running", err)
+	}
+}
+
+func TestReacquireDelayCapsAndClassifies(t *testing.T) {
+	for _, code := range []string{"remote_pairing_cold", "route_unavailable"} {
+		var interval time.Duration
+		for _, expected := range []time.Duration{250, 500, 1000, 2000, 4000, 5000, 5000} {
+			interval = reacquireDelay(code, interval, 5*time.Second)
+			if interval != expected*time.Millisecond {
+				t.Fatalf("%s scheduled at %v", code, interval)
+			}
+		}
+	}
+	if reacquireDelay("pair_verify_failed", 0, 5*time.Second) != 5*time.Second {
+		t.Fatal("unwanted identity retries")
+	}
+	for err, code := range map[error]string{
+		&net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}: "remote_pairing_cold",
+		context.DeadlineExceeded:                            "route_unavailable", syscall.EHOSTUNREACH: "route_unavailable",
+		errors.New("pair verification failed"): "pair_verify_failed",
+	} {
+		if got := errorCode(classifyTunnelError(err)); got != code {
+			t.Fatalf("%v: %s", err, got)
+		}
+	}
+}
+
+func TestDisconnectCannotReviveOrResubmitMutation(t *testing.T) {
+	for _, stage := range []string{"validation", "install", "uninstall"} {
+		t.Run(stage, func(t *testing.T) {
+			d := testDaemon(t)
+			ctx, stop := context.WithTimeout(t.Context(), 2*time.Second)
+			defer stop()
+			active := make(chan struct{})
+			resume := make(chan struct{})
+			first := &fakeSession{}
+			d.session = first
+			d.generation = 9
+			d.validateApp = func(context.Context, string) (AppBundle, error) {
+				if stage == "validation" {
+					close(active)
+					<-resume
+				}
+				return AppBundle{AppIdentity: AppIdentity{BundleIdentifier: "test.bundle", Build: "2", Version: "1.0"}}, nil
+			}
+			waitLost := func(ctx context.Context) error {
+				close(active)
+				<-ctx.Done()
+				if errorCode(context.Cause(ctx)) != "session_lost" {
+					t.Error("operation did not receive transport loss")
+				}
+				return nil // Even a late success must never replace the loss.
+			}
+			first.install = func(ctx context.Context, _ AppBundle, _ func(int, string)) error { return waitLost(ctx) }
+			first.uninstall = func(ctx context.Context, _ string) error { return waitLost(ctx) }
+			done := make(chan error, 1)
+			go func() {
+				if stage == "uninstall" {
+					done <- d.uninstall(ctx, "test.bundle")
+					return
+				}
+				_, err := d.install(ctx, "test.app", func(int, string) {})
+				done <- err
+			}()
+			select {
+			case <-active:
+			case <-ctx.Done():
+				t.Fatal("did not reach mutation")
+			}
+			d.loseSession(9, io.EOF)
+			if stage == "validation" {
+				d.openSession = func(context.Context, Config) (sessionHandle, error) {
+					return &fakeSession{install: func(context.Context, AppBundle, func(int, string)) error {
+						t.Error("moved to new generation")
+						return nil
+					}}, nil
+				}
+				d.establish(ctx)
+				close(resume)
+			}
+			if err := <-done; errorCode(err) != "session_lost" {
+				t.Fatal(err)
+			}
+			s := d.Snapshot()
+			if s.InstallCount != 0 || s.UninstallCount != 0 || s.SessionLosses != 1 || (stage != "validation" && s.State != StateLost) || (stage == "validation" && s.State != StateActive) {
+				t.Fatal("lost mutation changed session state")
+			}
+		})
 	}
 }

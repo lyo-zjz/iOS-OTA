@@ -105,19 +105,15 @@ func (d *Daemon) serveVideo(parent context.Context, c net.Conn, in io.Reader, r 
 		return
 	}
 	defer d.operationMu.Unlock()
-	ctx, end := context.WithCancelCause(parent)
-	defer end(nil)
-	d.mu.Lock()
-	session, generation := d.session, d.generation
-	if session != nil {
-		d.endVideo = end
-	}
-	d.mu.Unlock()
+	operation, session, release := d.bindOperation(parent)
+	defer release()
 	if session == nil {
 		_ = writeOneResponse(c, errorResponse(coded("session_not_active", "no active RemotePairing session", nil)))
 		return
 	}
-	defer func() { d.mu.Lock(); d.endVideo = nil; d.mu.Unlock() }()
+	generation := d.Snapshot().Generation
+	ctx, end := context.WithCancelCause(operation)
+	defer end(nil)
 	// A slow or disconnected client cannot hold the device indefinitely.
 	var lock sync.Mutex
 	var ready, busy atomic.Bool

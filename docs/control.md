@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.10.0 · 2026-12-15
+Revision 2.11.0 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -34,8 +34,13 @@ round trip. The network client need not expose the Tailscale command line.
 iOS OTA keeps one Apple RemotePairing connection per running Mac, independent
 of terminal clients. It retains the control socket and TLS-PSK data tunnel,
 along with the userspace network stack, across operations. A service error
-closes only the affected operation. After an outer loss it waits for the
-configured listener again. There is no idle media stream, periodic dummy input
+closes only the affected operation. Outer transport loss invalidates the current session and cancels
+its device operation before the daemon waits for cleanup. It immediately
+tries the configured listener again. Fast retries for an unavailable
+network or a refused endpoint begin at 250 ms, doubling up to the
+profile interval. Identity errors always use the profile interval.
+This cannot turn on the iPhone's RemotePairing listener. A route
+timeout is not evidence that the phone is reachable. There is no idle media stream, periodic dummy input
 or timeout that retires a healthy idle tunnel.
 
 To test continuity, run a check on Wi-Fi, repeat it after switching to
