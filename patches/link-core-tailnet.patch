@@ -2140,3 +2140,16 @@ diff --git a/ios/hid/controls.go b/ios/hid/controls.go
 +	}
 +	c := Controls{indigo: &xpcMessageConn{conn: conn}, grace: closeGrace}
 +	return errors.Join(c.PressButton(button, 0), c.Close())
+diff --git a/ios/deviceinfo/deviceinfo.go b/ios/deviceinfo/deviceinfo.go
+--- a/ios/deviceinfo/deviceinfo.go
++++ b/ios/deviceinfo/deviceinfo.go
+@@ -3,0 +4 @@
++	"context"
+@@ -20 +21,6 @@
+-	xpcConn, err := ios.ConnectToXpcServiceTunnelIface(deviceEntry, "com.apple.coredevice.deviceinfo")
++	return NewDeviceInfoWithContext(context.Background(), deviceEntry)
++}
++
++// NewDeviceInfoWithContext bounds lookup and the device info request.
++func NewDeviceInfoWithContext(ctx context.Context, deviceEntry ios.DeviceEntry) (*Connection, error) {
++	xpcConn, err := ios.ConnectToXpcServiceTunnelIfaceContext(ctx, deviceEntry, "com.apple.coredevice.deviceinfo")
