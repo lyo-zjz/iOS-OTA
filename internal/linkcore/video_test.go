@@ -46,17 +46,17 @@ func TestVideoRTP(t *testing.T) {
 	for _, field := range []string{"SourcePort", "LocalSSRC", "RemoteSSRC", "RxPayloadType"} {
 		prev := cfg[field]
 		cfg[field] = 0
-		if _, err := negotiatedTrack(ip, cfg); err == nil {
+		if _, err := negotiatedTrack(ip, cfg, false); err == nil {
 			t.Fatal("missing", field)
 		}
 		cfg[field] = prev
 	}
-	tr, err := negotiatedTrack(ip, cfg)
+	tr, err := negotiatedTrack(ip, cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var sent [][]byte
-	r := videoReceiver{videoTrack: tr, write: func(b []byte, dst net.Addr) (int, error) {
+	r := videoReceiver{mediaTrack: tr, write: func(b []byte, dst net.Addr) (int, error) {
 		if dst.String() != tr.addr.String() {
 			t.Fatalf("foreign feedback destination %s", dst)
 		}
@@ -116,12 +116,12 @@ func TestVideoRTP(t *testing.T) {
 		t.Fatal(rr)
 	}
 	cfg["RxPayloadType"] = 123
-	h, err := negotiatedTrack(ip, cfg)
+	h, err := negotiatedTrack(ip, cfg, false)
 	if err != nil || h.payload != 123 {
 		t.Fatal(h, err)
 	}
 	// A real iPhone negotiated PT 100 for HEVC.
-	r = videoReceiver{videoTrack: tr, write: r.write}
+	r = videoReceiver{mediaTrack: tr, write: r.write}
 	send(6, 500, false, 96, 1, 0, 3, 64, 1, 5, 0, 3, 66, 1, 3, 0, 3, 68, 1, 2)
 	send(7, 500, false, 98, 1, 0x94, 9)
 	if b := send(8, 500, true, 98, 1, 0x54, 1); !bytes.HasSuffix(b, []byte{0, 0, 0, 4, 40, 1, 9, 1}) || r.codec != "hevc" || r.stats.Frames != 1 {
@@ -138,7 +138,7 @@ func TestVideoRTP(t *testing.T) {
 
 func TestVideoRefreshesOnlyAfterMotion(t *testing.T) {
 	var requests int
-	r := videoReceiver{videoTrack: videoTrack{local: 4, remote: 8}, write: func(b []byte, _ net.Addr) (int, error) {
+	r := videoReceiver{mediaTrack: mediaTrack{local: 4, remote: 8}, write: func(b []byte, _ net.Addr) (int, error) {
 		requests++
 		var pli rtcp.PictureLossIndication
 		if err := pli.Unmarshal(b); err != nil || pli.SenderSSRC != 4 || pli.MediaSSRC != 8 {
@@ -185,7 +185,7 @@ func TestVideoClientRejectsInvalidFraming(t *testing.T) {
 				t.Fatal(err)
 			}
 			buf.WriteString(tail)
-			if err := readVideo(bufio.NewReader(&buf), func(Response) error { t.Fatal("accepted invalid frame"); return nil }); err == nil {
+			if err := readVideo(bufio.NewReader(&buf), false, func(Response) error { t.Fatal("accepted invalid frame"); return nil }); err == nil {
 				t.Fatal("no error")
 			}
 		}
@@ -203,7 +203,7 @@ func TestVideoLeaseAndCancellation(t *testing.T) {
 			received := make(chan VideoAction, 1)
 			s := &fakeSession{video: func(ctx context.Context, r VideoRequest, in <-chan VideoAction, emit func(Response) error) (VideoStats, error) {
 				stats := VideoStats{Frames: 1}
-				if err := emit(Response{OK: true, Event: "video_access_unit", FrameData: data, Frame: &VideoFrame{Sequence: 1, Codec: "hevc", Bytes: len(data), ReceivedAt: time.Now()}}); err != nil {
+				if err := emit(Response{OK: true, Event: "video_access_unit", MediaData: data, Frame: &VideoFrame{Sequence: 1, Codec: "hevc", Bytes: len(data), ReceivedAt: time.Now()}}); err != nil {
 					return stats, err
 				}
 				select {
@@ -233,7 +233,7 @@ func TestVideoLeaseAndCancellation(t *testing.T) {
 				t.Fatal(err)
 			}
 			var final Response
-			err := readVideo(bufio.NewReader(client), func(r Response) error {
+			err := readVideo(bufio.NewReader(client), false, func(r Response) error {
 				if r.Final {
 					final = r
 					return nil
@@ -247,7 +247,7 @@ func TestVideoLeaseAndCancellation(t *testing.T) {
 					}
 					return enc.Encode(VideoAction{Action: "stop"})
 				}
-				if !bytes.Equal(r.FrameData, data) {
+				if !bytes.Equal(r.MediaData, data) {
 					return errors.New("wrong media body")
 				}
 				switch mode {

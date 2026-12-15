@@ -14,6 +14,7 @@ import (
 )
 
 type VideoRequest struct {
+	Audio       bool `json:"audio,omitempty"`
 	Keyboard    bool `json:"keyboard,omitempty"`
 	Clipboard   bool `json:"clipboard,omitempty"`
 	Native      bool `json:"native,omitempty"`
@@ -24,7 +25,7 @@ type VideoRequest struct {
 }
 
 func validateVideo(r *VideoRequest) error {
-	if r == nil || (r.Keyboard || r.Clipboard || r.Native) && !r.Control || r.Control && !r.Interactive || r.Check && (r.Interactive || r.Seconds != 0) ||
+	if r == nil || r.Audio && (!r.Control || r.Native) || (r.Keyboard || r.Clipboard || r.Native) && !r.Control || r.Control && !r.Interactive || r.Check && (r.Interactive || r.Seconds != 0) ||
 		!r.Check && (r.Seconds < 1 || r.Seconds > 1800) {
 		return coded("video_request_invalid", "use a service check or a duration of 1 to 1800 seconds", nil)
 	}
@@ -121,8 +122,8 @@ func (d *Daemon) serveVideo(parent context.Context, c net.Conn, in io.Reader, r 
 		if err := writeOneResponse(c, resp); err != nil {
 			return err
 		}
-		if resp.Frame != nil {
-			_, err := c.Write(resp.FrameData)
+		if resp.Frame != nil || resp.AudioBytes != 0 {
+			_, err := c.Write(resp.MediaData)
 			return err
 		}
 		return nil
@@ -188,7 +189,7 @@ func (d *Daemon) serveVideo(parent context.Context, c net.Conn, in io.Reader, r 
 	_ = send(result)
 }
 
-// CallVideo reads one newline-delimited header followed, for a frame only,
+// CallVideo reads one newline-delimited header followed, for an access unit,
 // by the exact number of encoded bytes. Never put media into JSON logs.
 func CallVideo(ctx context.Context, profile string, request VideoRequest, actions <-chan VideoAction, consume func(Response) error) error {
 	if err := validateVideo(&request); err != nil {
@@ -237,10 +238,10 @@ func CallVideo(ctx context.Context, profile string, request VideoRequest, action
 	if request.Control {
 		size = 2 << 20
 	}
-	return readVideo(bufio.NewReaderSize(c, size), consume)
+	return readVideo(bufio.NewReaderSize(c, size), request.Audio, consume)
 }
 
-func readVideo(in *bufio.Reader, consume func(Response) error) error {
+func readVideo(in *bufio.Reader, audio bool, consume func(Response) error) error {
 	var seq uint64
 	var generation uint64
 	var data []byte
@@ -254,20 +255,29 @@ func readVideo(in *bufio.Reader, consume func(Response) error) error {
 			return coded("session_lost", "video generation changed", nil)
 		}
 		generation = response.Generation
-		if frame := response.Frame; frame != nil {
+		size := 0
+		if response.AudioBytes != 0 || response.Event == "audio_access_unit" {
+			if !audio || response.Frame != nil || response.Event != "audio_access_unit" || response.Final || !response.OK || response.AudioBytes < 1 || response.AudioBytes > maxAudioBytes {
+				return coded("control_response_failed", "invalid audio header", nil)
+			}
+			size = response.AudioBytes
+		} else if frame := response.Frame; frame != nil {
 			if response.Final || !response.OK || response.Event != "video_access_unit" || frame.Bytes <= 0 || frame.Bytes > maxVideoBytes || frame.Sequence != seq+1 || frame.ReceivedAt.IsZero() || frame.Codec != "h264" && frame.Codec != "hevc" {
 				return coded("control_response_failed", "invalid video header", nil)
 			}
 			seq = frame.Sequence
-			if cap(data) < frame.Bytes {
-				data = make([]byte, frame.Bytes)
-			}
-			response.FrameData = data[:frame.Bytes]
-			if _, err := io.ReadFull(in, response.FrameData); err != nil {
-				return coded("control_response_failed", "truncated video frame", err)
-			}
+			size = frame.Bytes
 		} else if response.Event == "video_access_unit" {
 			return coded("control_response_failed", "missing video header", nil)
+		}
+		if size > 0 {
+			if cap(data) < size {
+				data = make([]byte, size)
+			}
+			response.MediaData = data[:size]
+			if _, err := io.ReadFull(in, response.MediaData); err != nil {
+				return coded("control_response_failed", "truncated media access unit", err)
+			}
 		}
 		if err := consume(response); err != nil {
 			return err

@@ -62,7 +62,7 @@ IPv6 address inside the userspace stack. Accept media only from that
 phone. No host media port, second tunnel, public viewer or phone helper
 is created. Link Core negotiates the display, and the Mac decodes the
 encoded video with VideoToolbox. Keep only bounded decoder state and
-the latest image. Never log a frame or capture audio.
+the latest image. Video never saves frames automatically or requests sound.
 
 In 1.8.1 the negotiated RTP payload type identifies the track. The
 parameter sets carried in the stream identify the codec. Select one

@@ -4,7 +4,7 @@ const screenView = get("screen");
 const draw = screenView.getContext("2d", { alpha: false });
 const controls = document.querySelectorAll("aside button");
 const input = get("value");
-let frame = 0, count = 0, id = 0, reading = null, pending = null, start = null, stopped = false;
+let audio = false, frame = 0, count = 0, id = 0, reading = null, pending = null, start = null, stopped = false;
 let seenAt = 0, lastRate = 0;
 let key = location.hash.slice(1);
 history.replaceState(null, "", "/");
@@ -59,7 +59,7 @@ async function paint(bytes) {
       if (screenView.width !== bitmap.width || screenView.height !== bitmap.height || !frame) {
         screenView.width = bitmap.width;
         screenView.height = bitmap.height;
-        get("size").textContent = bitmap.width + " × " + bitmap.height + " · Portrait";
+        get("size").textContent = bitmap.width + " × " + bitmap.height + (audio ? " · Mac audio" : " · Portrait");
         get("notice").hidden = true;
       }
       draw.drawImage(bitmap, 0, 0);
@@ -100,7 +100,7 @@ socket.onmessage = event => {
   if (stopped) return;
   if (typeof event.data !== "string") { paint(event.data).catch(stop); return; }
   const msg = JSON.parse(event.data);
-  if (msg.ready) { get("composer").hidden = !msg.clipboard; return; }
+  if (msg.ready) { audio = msg.audio; get("composer").hidden = !msg.clipboard; return; }
   const isReading = msg.id === reading?.id;
   const request = isReading ? reading : pending;
   if (!request || msg.id !== request.id) { stop(); return; }

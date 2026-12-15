@@ -55,12 +55,14 @@ func (s *Session) Video(parent context.Context, r VideoRequest, input <-chan Vid
 		return stats, coded("video_unavailable", "could not open DisplayService on the tunnel", err)
 	}
 	defer screen.Close()
-	var track videoTrack
+	var track mediaTrack
 	var negotiationErr error
 	start, cancelStart := context.WithTimeout(parent, 13*time.Second)
 	id, startErr := screen.StartVideoStream(start, display.VideoStreamRequest{
 		ReceiverIP: target.IP.String(), ReceiverPort: target.Port, SenderIP: device.Address,
-		StreamConfig: func(cfg map[string]any) { track, negotiationErr = negotiatedTrack(net.ParseIP(device.Address), cfg) },
+		StreamConfig: func(cfg map[string]any) {
+			track, negotiationErr = negotiatedTrack(net.ParseIP(device.Address), cfg, false)
+		},
 	})
 	cancelStart()
 	if id != uuid.Nil {
@@ -92,11 +94,51 @@ func (s *Session) Video(parent context.Context, r VideoRequest, input <-chan Vid
 	if track.addr == nil {
 		return stats, coded("video_negotiation_failed", "DisplayService omitted stream configuration", nil)
 	}
+	var sound audioReceiver
+	if r.Audio {
+		audioSocket, err := s.tunnel.ListenMedia()
+		if err != nil {
+			return stats, coded("audio_socket_failed", "cannot open paired audio transport", err)
+		}
+		defer audioSocket.Close()
+		receiver, ok := audioSocket.LocalAddr().(*net.UDPAddr)
+		if !ok || receiver.Port == 0 || !receiver.IP.Equal(target.IP) {
+			return stats, coded("audio_socket_failed", "invalid paired audio receiver", nil)
+		}
+		sound.socket = audioSocket
+		startAudio, cancelAudio := context.WithTimeout(parent, 13*time.Second)
+		startErr = screen.StartAudioStream(startAudio, id, display.VideoStreamRequest{
+			ReceiverIP: receiver.IP.String(), ReceiverPort: receiver.Port, SenderIP: device.Address,
+			StreamConfig: func(cfg map[string]any) {
+				sound.mediaTrack, negotiationErr = negotiatedTrack(net.ParseIP(device.Address), cfg, true)
+			},
+		})
+		cancelAudio()
+		if startErr != nil {
+			return stats, coded("audio_start_failed", "DisplayService could not start system audio", startErr)
+		}
+		if negotiationErr != nil {
+			return stats, negotiationErr
+		}
+		if sound.addr == nil {
+			return stats, coded("audio_negotiation_failed", "missing system audio parameters", nil)
+		}
+	}
 	duration := time.Duration(r.Seconds) * time.Second
 	clock, cancelClock := context.WithTimeout(parent, duration)
 	defer cancelClock()
 	ctx, cancel := context.WithCancelCause(clock)
 	defer cancel(nil)
+	if r.Audio {
+		finished := make(chan struct{})
+		go func() {
+			defer close(finished)
+			if err := sound.receive(ctx, emit); err != nil {
+				cancel(err)
+			}
+		}()
+		defer func() { cancel(nil); <-finished }()
+	}
 	if r.Interactive {
 		done := make(chan struct{})
 		go func() {
@@ -107,7 +149,7 @@ func (s *Session) Video(parent context.Context, r VideoRequest, input <-chan Vid
 		}()
 		defer func() { cancel(nil); <-done }()
 	}
-	receiver := videoReceiver{videoTrack: track, write: socket.WriteTo}
+	receiver := videoReceiver{mediaTrack: track, write: socket.WriteTo}
 	err = receiver.receive(ctx, socket, emit)
 	if err == nil && receiver.stats.Frames == 0 && parent.Err() == nil {
 		err = coded("video_no_frames", "no complete video frame was received", nil)
@@ -117,8 +159,37 @@ func (s *Session) Video(parent context.Context, r VideoRequest, input <-chan Vid
 
 func (r *videoReceiver) receive(ctx context.Context, socket net.PacketConn, emit func(Response) error) error {
 	r.started = time.Now()
-	next := r.started.Add(time.Second)
 	defer func() { r.stats.ElapsedMS = time.Since(r.started).Milliseconds() }()
+	return receiveMedia(ctx, socket, func(raw []byte, sender net.Addr, now time.Time) error {
+		frame, data, err := r.feed(raw, sender, now)
+		if err != nil {
+			return err
+		}
+		if frame != nil {
+			if err := emit(Response{OK: true, Event: "video_access_unit", Frame: frame, MediaData: data}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, func() error {
+		if err := r.report(); err != nil {
+			return err
+		}
+		r.stats.ElapsedMS = time.Since(r.started).Milliseconds()
+		stats := r.stats
+		if err := emit(Response{OK: true, Event: "video_stats", Video: &stats}); err != nil {
+			return err
+		}
+		if stats.Frames == 0 && stats.ElapsedMS >= 8000 {
+			return coded("video_no_frames", "no complete video frame was received in eight seconds", nil)
+		}
+		return nil
+	})
+}
+
+// Each negotiated track reports on schedule even when its source is silent.
+func receiveMedia(ctx context.Context, socket net.PacketConn, packet func([]byte, net.Addr, time.Time) error, tick func() error) error {
+	next := time.Now().Add(time.Second)
 	// Wake blocked reads on input EOF, operation cancellation or link loss.
 	stop := context.AfterFunc(ctx, func() { _ = socket.SetReadDeadline(time.Now()) })
 	defer stop()
@@ -138,14 +209,8 @@ func (r *videoReceiver) receive(ctx context.Context, socket net.PacketConn, emit
 				}
 				return coded("video_receive_failed", "the paired media receiver closed", err)
 			}
-			frame, data, err := r.feed(buf[:n], sender, now)
-			if err != nil {
+			if err := packet(buf[:n], sender, now); err != nil {
 				return err
-			}
-			if frame != nil {
-				if err := emit(Response{OK: true, Event: "video_access_unit", Frame: frame, FrameData: data}); err != nil {
-					return err
-				}
 			}
 			if !now.Before(next) {
 				break
@@ -154,16 +219,8 @@ func (r *videoReceiver) receive(ctx context.Context, socket net.PacketConn, emit
 		if ctx.Err() != nil {
 			break
 		}
-		if err := r.report(); err != nil {
+		if err := tick(); err != nil {
 			return err
-		}
-		r.stats.ElapsedMS = time.Since(r.started).Milliseconds()
-		stats := r.stats
-		if err := emit(Response{OK: true, Event: "video_stats", Video: &stats}); err != nil {
-			return err
-		}
-		if stats.Frames == 0 && stats.ElapsedMS >= 8000 {
-			return coded("video_no_frames", "no complete video frame was received in eight seconds", nil)
 		}
 		next = next.Add(time.Second)
 	}

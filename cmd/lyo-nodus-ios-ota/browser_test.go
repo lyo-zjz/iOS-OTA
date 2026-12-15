@@ -76,7 +76,7 @@ func TestViewerBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := linkcore.VideoFrame{Sequence: 7, ReceivedAt: time.Now(), Codec: "h264"}
-	if err = c.consume(linkcore.Response{Frame: &f, FrameData: raw, Generation: 1}); err != nil {
+	if err = c.consume(linkcore.Response{Frame: &f, MediaData: raw, Generation: 1}); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)

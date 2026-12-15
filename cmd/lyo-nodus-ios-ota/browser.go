@@ -195,7 +195,7 @@ func (c *controller) liveView(parent context.Context, ws *websocket.Conn) error 
 		}
 		return codec.Send(ws, value)
 	}
-	if send(websocket.JSON, map[string]bool{"ready": true, "clipboard": c.clipboard}) != nil {
+	if send(websocket.JSON, map[string]bool{"ready": true, "clipboard": c.clipboard, "audio": c.audio != nil}) != nil {
 		return nil
 	}
 	lines := make(chan string)

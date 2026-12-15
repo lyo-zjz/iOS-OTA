@@ -159,7 +159,7 @@ func (v *videoClient) controls(input io.Reader) {
 
 func (v *videoClient) consume(r linkcore.Response) error {
 	if r.Frame != nil {
-		width, height, err := v.display.decode(*r.Frame, r.FrameData)
+		width, height, err := v.display.decode(*r.Frame, r.MediaData)
 		if err != nil {
 			v.log(map[string]any{"ok": false, "final": true, "event": "error", "error_code": "video_decode_failed", "error": err.Error()})
 			v.reported = true

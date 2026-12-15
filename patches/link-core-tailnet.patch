@@ -187,7 +187,7 @@ index 0000000..a623606
 +	return err
 +}
 diff --git a/ios/display/display.go b/ios/display/display.go
-index 84120e0..b406e83 100644
+index 84120e0..e138468 100644
 --- a/ios/display/display.go
 +++ b/ios/display/display.go
 @@ -20 +20 @@ const (
@@ -207,16 +207,158 @@ index 84120e0..b406e83 100644
 @@ -83,0 +89,2 @@ type VideoStreamRequest struct {
 +	// StreamConfig receives the negotiated server port and RTP identities.
 +	StreamConfig func(map[string]interface{})
-@@ -124 +131,2 @@ func (s *Service) StartVideoStream(ctx context.Context, req VideoStreamRequest)
+@@ -95,6 +101,0 @@ func (s *Service) StartVideoStream(ctx context.Context, req VideoStreamRequest)
+-	displayID := req.DisplayID
+-	if displayID == 0 {
+-		displayID = DefaultDisplayID
+-	}
+-
+-	clientSessionID := uuid.New()
+@@ -104,0 +106,3 @@ func (s *Service) StartVideoStream(ctx context.Context, req VideoStreamRequest)
++	id := uuid.New()
++	return id, s.startTrack(ctx, id, "video", offer, req)
++}
+@@ -106,16 +110,8 @@ func (s *Service) StartVideoStream(ctx context.Context, req VideoStreamRequest)
+-	input := map[string]interface{}{
+-		"clientSupportedFeatures": clientSupportedFeatures,
+-		"direction":               "output",
+-		"negotiatorOffer":         offer,
+-		"options": map[string]interface{}{
+-			"AVCMediaStreamNegotiatorAccessNetworkType":     map[string]interface{}{"int": accessNetworkType},
+-			"AVCMediaStreamNegotiatorTransportProtocolType": map[string]interface{}{"int": transportProtocolType},
+-			"CoreDeviceVideoDisplayMode":                    map[string]interface{}{"string": "DisplayByID"},
+-			"VideoStreamForDisplayID":                       map[string]interface{}{"int": int64(displayID)},
+-			"avcMediaStreamOptionClientSessionID":           map[string]interface{}{"uuid": clientSessionID},
+-		},
+-		"receiverIP":   req.ReceiverIP,
+-		"receiverPort": uint64(req.ReceiverPort),
+-		"senderIP":     req.SenderIP,
+-		"timeout":      negotiationTimeoutSeconds,
+-		"type":         "video",
++// StartAudioStream requests system output on the existing display session.
++func (s *Service) StartAudioStream(ctx context.Context, id uuid.UUID, req VideoStreamRequest) error {
++	if id == uuid.Nil || req.ReceiverIP == "" || req.SenderIP == "" || req.ReceiverPort <= 0 || req.ReceiverPort > 65535 {
++		return fmt.Errorf("invalid system output session")
++	}
++	offer, err := buildAudioNegotiatorOffer(uuid.New(), rand.Uint32())
++	if err != nil {
++		return err
+@@ -122,0 +119,2 @@ func (s *Service) StartVideoStream(ctx context.Context, req VideoStreamRequest)
++	return s.startTrack(ctx, id, "audio", offer, req)
++}
+@@ -124 +122,21 @@ func (s *Service) StartVideoStream(ctx context.Context, req VideoStreamRequest)
 -	if _, err := s.invoke(ctx, featureStartMediaStream, actionMediaStreamStart, input); err != nil {
++func (s *Service) startTrack(ctx context.Context, id uuid.UUID, kind string, offer []byte, req VideoStreamRequest) error {
++	options := map[string]any{
++		"AVCMediaStreamNegotiatorAccessNetworkType":     map[string]any{"int": accessNetworkType},
++		"AVCMediaStreamNegotiatorTransportProtocolType": map[string]any{"int": transportProtocolType},
++		"avcMediaStreamOptionClientSessionID":           map[string]any{"uuid": id},
++	}
++	if kind == "video" {
++		if req.DisplayID == 0 {
++			req.DisplayID = DefaultDisplayID
++		}
++		options["CoreDeviceVideoDisplayMode"] = map[string]any{"string": "DisplayByID"}
++		options["VideoStreamForDisplayID"] = map[string]any{"int": int64(req.DisplayID)}
++	}
++	input := map[string]any{
++		"clientSupportedFeatures": clientSupportedFeatures, "direction": "output",
++		"negotiatorOffer": offer, "options": options, "type": kind,
++		"senderIP": req.SenderIP, "receiverIP": req.ReceiverIP, "receiverPort": uint64(req.ReceiverPort),
++		"timeout": negotiationTimeoutSeconds,
++	}
 +	output, err := s.invoke(ctx, featureStartMediaStream, actionMediaStreamStart, input)
 +	if err != nil {
-@@ -129,0 +138,5 @@ func (s *Service) StartVideoStream(ctx context.Context, req VideoStreamRequest)
+@@ -128 +146,6 @@ func (s *Service) StartVideoStream(ctx context.Context, req VideoStreamRequest)
+-		return clientSessionID, err
++		return err
++	}
 +	if req.StreamConfig != nil {
 +		c, _ := output["connection"].(map[string]interface{})
 +		cfg, _ := c["streamConfig"].(map[string]interface{})
 +		req.StreamConfig(cfg)
+@@ -130 +153 @@ func (s *Service) StartVideoStream(ctx context.Context, req VideoStreamRequest)
+-	return clientSessionID, nil
++	return nil
+@@ -134,2 +157,2 @@ func (s *Service) StartVideoStream(ctx context.Context, req VideoStreamRequest)
+-// expected to carry, and must be true, though a client only ever holds one
+-// stream. The device often drops the channel mid-stop, which means it worked.
++// expected to carry, and must be true, and ends both output tracks in this session.
++// The device often drops the channel mid-stop, which means it worked.
+diff --git a/ios/display/offer.go b/ios/display/offer.go
+index 5d8fc5c..533dfe6 100644
+--- a/ios/display/offer.go
++++ b/ios/display/offer.go
+@@ -19 +19 @@ const (
+-	// Audio is 6 and is not implemented.
++	negotiatorModeAudio = 6
+@@ -178,0 +179,18 @@ func buildVideoMediaBlob(params videoBlobParams) []byte {
++	return mediaBlob(5, videoSettings(params), defaultVideoBitrateTiers, params.timestamp)
++}
++
++// Audio and video use separate settings fields and order the same tier
++// entries differently. The audio clock is part of the negotiation format.
++func buildAudioNegotiatorOffer(callID uuid.UUID, sessionID uint32) ([]byte, error) {
++	settings := fieldVarintPadded(nil, 1, uint64(sessionID), 5)
++	for i, n := range []uint64{0, 0, 24191, 0, 0} {
++		settings = fieldVarint(settings, uint64(i+2), n)
 +	}
++	tiers := make([]bitrateTier, 0, len(defaultVideoBitrateTiers))
++	for _, i := range [...]int{0, 9, 8, 5, 4, 7, 2, 6, 3, 1} {
++		tiers = append(tiers, defaultVideoBitrateTiers[i])
++	}
++	return mediaOffer(callID, negotiatorModeAudio, mediaBlob(3, settings, tiers, 17137179377605574656))
++}
++
++func mediaBlob(field uint64, settings []byte, tiers []bitrateTier, timestamp uint64) []byte {
+@@ -181 +199 @@ func buildVideoMediaBlob(params videoBlobParams) []byte {
+-	blob = fieldBytes(blob, 5, videoSettings(params))
++	blob = fieldBytes(blob, field, settings)
+@@ -184 +202 @@ func buildVideoMediaBlob(params videoBlobParams) []byte {
+-	for _, tier := range defaultVideoBitrateTiers {
++	for _, tier := range tiers {
+@@ -192 +210 @@ func buildVideoMediaBlob(params videoBlobParams) []byte {
+-	blob = fieldVarint(blob, 13, params.timestamp)
++	blob = fieldVarint(blob, 13, timestamp)
+@@ -219 +237,5 @@ func buildVideoNegotiatorOffer(callID uuid.UUID, sessionID uint32) ([]byte, erro
+-	blob, err := compressMediaBlob(buildVideoMediaBlob(defaultVideoBlobParams(sessionID)))
++	return mediaOffer(callID, negotiatorModeVideo, buildVideoMediaBlob(defaultVideoBlobParams(sessionID)))
++}
++
++func mediaOffer(callID uuid.UUID, mode int, body []byte) ([]byte, error) {
++	blob, err := compressMediaBlob(body)
+@@ -225 +247 @@ func buildVideoNegotiatorOffer(callID uuid.UUID, sessionID uint32) ([]byte, erro
+-		NegotiatorMode:     negotiatorModeVideo,
++		NegotiatorMode:     mode,
+@@ -231 +253 @@ func buildVideoNegotiatorOffer(callID uuid.UUID, sessionID uint32) ([]byte, erro
+-		return nil, fmt.Errorf("buildVideoNegotiatorOffer: failed to marshal offer plist: %w", err)
++		return nil, fmt.Errorf("mediaOffer: failed to marshal offer plist: %w", err)
+diff --git a/ios/display/offer_test.go b/ios/display/offer_test.go
+index 1c9ae05..065b7bb 100644
+--- a/ios/display/offer_test.go
++++ b/ios/display/offer_test.go
+@@ -150,0 +151,21 @@ func TestBuildRemoteEndpointInfoCarriesHostIdentity(t *testing.T) {
++
++func TestAudioSystemOffer(t *testing.T) {
++	id := uuid.New()
++	b, err := buildAudioNegotiatorOffer(id, 1)
++	require.NoError(t, err)
++	var offer negotiatorOffer
++	_, err = plist.Unmarshal(b, &offer)
++	require.NoError(t, err)
++	assert.Equal(t, 6, offer.NegotiatorMode)
++	assert.Equal(t, id.String(), uuid.MustParse(offer.CallID).String())
++	z, err := zlib.NewReader(bytes.NewReader(offer.MediaBlob))
++	require.NoError(t, err)
++	defer z.Close()
++	raw, err := io.ReadAll(z)
++	require.NoError(t, err)
++	require.True(t, bytes.HasPrefix(raw, []byte{8, 1, 16, 1, 26}))
++	settings, n := protowire.ConsumeBytes(raw[5:])
++	require.Positive(t, n)
++	require.Equal(t, fieldVarintPadded(nil, 1, 1, 5), settings[:6])
++	assert.Equal(t, []byte{16, 0, 24, 0, 32, 255, 188, 1, 40, 0, 48, 0}, settings[6:])
++}
 diff --git a/ios/dtx_codec/channel.go b/ios/dtx_codec/channel.go
 index 9509086..08e8d76 100644
 --- a/ios/dtx_codec/channel.go

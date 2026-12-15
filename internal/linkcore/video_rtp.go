@@ -34,24 +34,29 @@ type VideoStats struct {
 	Skipped       uint64 `json:"skipped_frames"`
 }
 
-type videoTrack struct {
+type mediaTrack struct {
 	addr          *net.UDPAddr
 	local, remote uint32
 	payload       uint8
 }
 
-func negotiatedTrack(ip net.IP, cfg map[string]any) (videoTrack, error) {
+func negotiatedTrack(ip net.IP, cfg map[string]any, audio bool) (mediaTrack, error) {
 	port, _ := sampleInteger(cfg["SourcePort"])
 	remote, _ := sampleInteger(cfg["LocalSSRC"])
 	local, _ := sampleInteger(cfg["RemoteSSRC"])
 	pt, _ := sampleInteger(cfg["RxPayloadType"])
-	if pt != 100 && pt != 123 {
-		return videoTrack{}, coded("video_codec_unavailable", "DisplayService did not select an offered payload type", nil)
+	if audio {
+		mode, _ := sampleInteger(cfg["AudioStreamMode"])
+		if pt != 101 || mode != 8 {
+			return mediaTrack{}, coded("audio_codec_unavailable", "DisplayService did not select system output in AAC-ELD", nil)
+		}
+	} else if pt != 100 && pt != 123 {
+		return mediaTrack{}, coded("video_codec_unavailable", "DisplayService did not select an offered payload type", nil)
 	}
 	if ip.To16() == nil || ip.To4() != nil || port == 0 || port > 65535 || local == 0 || local > 0xffffffff || remote == 0 || remote > 0xffffffff {
-		return videoTrack{}, coded("video_negotiation_failed", "incomplete video transport parameters", nil)
+		return mediaTrack{}, coded("video_negotiation_failed", "incomplete media transport parameters", nil)
 	}
-	return videoTrack{&net.UDPAddr{IP: ip, Port: int(port)}, uint32(local), uint32(remote), uint8(pt)}, nil
+	return mediaTrack{&net.UDPAddr{IP: ip, Port: int(port)}, uint32(local), uint32(remote), uint8(pt)}, nil
 }
 
 // DisplayService uses dynamic RTP types. Read the actual VPS or SPS,
@@ -98,7 +103,7 @@ type depacketizer interface {
 }
 
 type videoReceiver struct {
-	videoTrack
+	mediaTrack
 	codec                     string
 	stats                     VideoStats
 	decoder                   depacketizer
@@ -135,13 +140,16 @@ func (r *videoReceiver) feedback(b []byte) error {
 	return nil
 }
 
-func (r *videoReceiver) report() error {
-	b, err := rtcp.Marshal([]rtcp.Packet{
-		&rtcp.ReceiverReport{SSRC: r.local, Reports: []rtcp.ReceptionReport{{
-			SSRC: r.remote, LastSequenceNumber: r.highest, TotalLost: uint32(min(r.stats.Lost, 0x7fffff)),
-		}}},
-		rtcp.NewCNAMESourceDescription(r.local, "video"),
+func (track mediaTrack) reportPacket(name string, highest uint32, lost uint64) ([]byte, error) {
+	return rtcp.Marshal([]rtcp.Packet{
+		&rtcp.ReceiverReport{SSRC: track.local, Reports: []rtcp.ReceptionReport{{
+			SSRC: track.remote, LastSequenceNumber: highest, TotalLost: uint32(min(lost, 0x7fffff)),
+		}}}, rtcp.NewCNAMESourceDescription(track.local, name),
 	})
+}
+
+func (r *videoReceiver) report() error {
+	b, err := r.reportPacket("video", r.highest, r.stats.Lost)
 	if err != nil {
 		return err
 	}

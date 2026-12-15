@@ -15,7 +15,7 @@ import (
 )
 
 type controlOptions struct {
-	keyboard, web, prepare           bool
+	keyboard, web, prepare, audio    bool
 	clipboard                        bool
 	profile                          string
 	duration                         time.Duration
@@ -31,6 +31,7 @@ func parseControl(args []string) (controlOptions, error) {
 	f.BoolVar(&o.check, "check", false, "check authenticated service discovery without reading the screen")
 	f.BoolVar(&o.keyboard, "keyboard", false, "attach a temporary keyboard at the start of the session")
 	f.BoolVar(&o.clipboard, "clipboard", false, "allow explicit Unicode paste and clipboard requests")
+	f.BoolVar(&o.audio, "audio", false, "play system output on this Mac during visual Control")
 	f.BoolVar(&o.web, "web", false, "view and control in a single local browser tab")
 	f.BoolVar(&o.native, "native", false, "use direct controls without a display stream")
 	f.BoolVar(&o.tree, "tree", false, "inspect accessibility without starting screen sharing")
@@ -54,7 +55,7 @@ func parseControl(args []string) (controlOptions, error) {
 			modes++
 		}
 	}
-	if f.NArg() != 0 || (o.keyboard || o.clipboard) && (o.watch || o.check || o.tree || o.read) || modes > 1 || (o.check || o.tree) && f.NFlag() != 2 ||
+	if f.NArg() != 0 || o.audio && o.native || (o.keyboard || o.clipboard || o.audio) && (o.watch || o.check || o.tree || o.read) || modes > 1 || (o.check || o.tree) && f.NFlag() != 2 ||
 		o.duration < time.Second || o.duration > 30*time.Minute || o.duration%time.Second != 0 {
 		return o, errors.New("choose one Control mode and 1 to 1800 whole seconds")
 	}
@@ -126,6 +127,7 @@ func control(args []string) error {
 // Exactly one consumer owns commands. The video reader never waits on
 // recognition, stdin, the user's stdout or a verification timer.
 type controller struct {
+	audio      *systemAudio
 	clipboard  bool
 	native     bool
 	sessionID  string
@@ -138,6 +140,13 @@ type controller struct {
 }
 
 func (c *controller) consume(r linkcore.Response) error {
+	if r.AudioBytes != 0 {
+		if c.audio == nil || len(r.MediaData) == 0 {
+			return errors.New("unexpected_audio")
+		}
+		c.audio.push(r.MediaData)
+		return nil
+	}
 	if r.Event == "control_ready" {
 		if !c.native || c.generation != 0 || r.Generation == 0 {
 			return errors.New("invalid_control_session")
@@ -152,7 +161,7 @@ func (c *controller) consume(r linkcore.Response) error {
 		if c.native {
 			return errors.New("unexpected_display_frame")
 		}
-		w, h, err := c.display.decode(*r.Frame, r.FrameData)
+		w, h, err := c.display.decode(*r.Frame, r.MediaData)
 		if err != nil {
 			return errors.New("video_decode_failed")
 		}
@@ -182,7 +191,10 @@ func runControl(parent context.Context, o controlOptions, input io.Reader, outpu
 	defer cancel()
 	c := &controller{clipboard: o.clipboard, native: o.native, abort: cancel, ready: make(chan struct{}), actions: make(chan linkcore.VideoAction), receipts: make(chan linkcore.Response, 1)}
 	defer c.display.close()
-	request := linkcore.VideoRequest{Keyboard: o.keyboard, Clipboard: o.clipboard, Native: o.native, Seconds: int(o.duration / time.Second), Interactive: !o.read && !o.watch, Control: !o.read && !o.watch}
+	if o.audio {
+		c.audio = openAudio(ctx, cancel)
+	}
+	request := linkcore.VideoRequest{Audio: o.audio, Keyboard: o.keyboard, Clipboard: o.clipboard, Native: o.native, Seconds: int(o.duration / time.Second), Interactive: !o.read && !o.watch, Control: !o.read && !o.watch}
 	stream := make(chan error, 1)
 	go func() {
 		err := linkcore.CallVideo(ctx, o.profile, request, c.actions, c.consume)
@@ -213,7 +225,17 @@ func runControl(parent context.Context, o controlOptions, input io.Reader, outpu
 		}
 	}
 	cancel()
-	if streamErr := <-stream; streamErr != nil {
+	streamErr := <-stream
+	if o.audio {
+		<-c.audio.done
+		if e := out.Encode(map[string]any{"jsonrpc": "2.0", "method": "audio", "params": c.audio.stats}); e != nil {
+			return e
+		}
+		if c.audio.err != nil {
+			return c.audio.err
+		}
+	}
+	if streamErr != nil {
 		return streamErr
 	}
 	return err

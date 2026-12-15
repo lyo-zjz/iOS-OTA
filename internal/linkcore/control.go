@@ -30,7 +30,8 @@ type Response struct {
 	Services      *Services          `json:"services,omitempty"`
 	DaemonVersion string             `json:"daemon_version,omitempty"`
 	Frame         *VideoFrame        `json:"frame,omitempty"`
-	FrameData     []byte             `json:"-"`
+	AudioBytes    int                `json:"audio_bytes,omitempty"`
+	MediaData     []byte             `json:"-"`
 	Video         *VideoStats        `json:"video,omitempty"`
 	Swipe         *SwipeReceipt      `json:"swipe,omitempty"`
 	Observation   *SampleObservation `json:"observation,omitempty"`
