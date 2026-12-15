@@ -2,25 +2,22 @@
 #import <Vision/Vision.h>
 #import <VideoToolbox/VideoToolbox.h>
 #import <CoreText/CoreText.h>
+#import <Accelerate/Accelerate.h>
 #import "video.h"
 
 // A small luma grid lets the command loop reject a moved target while
 // recognition is running. Never hold the decoder lock during either pass.
 int control_grid(void *buffer, uint8_t *out, int width, int height) {
-    @autoreleasepool {
-        CGImageRef image = NULL;
-        if (!buffer || VTCreateCGImageFromCVPixelBuffer(buffer, NULL, &image)) return 0;
-        CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
-        CGContextRef ctx = CGBitmapContextCreate(out, width, height, 8, width, gray, (CGBitmapInfo)kCGImageAlphaNone);
-        CGColorSpaceRelease(gray);
-        if (ctx) {
-            CGContextSetInterpolationQuality(ctx, kCGInterpolationMedium);
-            CGContextDrawImage(ctx, CGRectMake(0, 0, width, height), image);
-            CGContextRelease(ctx);
-        }
-        CGImageRelease(image);
-        return ctx != NULL;
-    }
+    CVPixelBufferRef image = buffer;
+    if (!image || CVPixelBufferGetPlaneCount(image) != 2 ||
+        CVPixelBufferLockBaseAddress(image, kCVPixelBufferLock_ReadOnly)) return 0;
+    vImage_Buffer luma = { CVPixelBufferGetBaseAddressOfPlane(image, 0),
+        CVPixelBufferGetHeightOfPlane(image, 0), CVPixelBufferGetWidthOfPlane(image, 0),
+        CVPixelBufferGetBytesPerRowOfPlane(image, 0) };
+    vImage_Buffer grid = { out, (size_t)height, (size_t)width, (size_t)width };
+    vImage_Error status = vImageScale_Planar8(&luma, &grid, NULL, kvImageNoFlags);
+    CVPixelBufferUnlockBaseAddress(image, kCVPixelBufferLock_ReadOnly);
+    return status == kvImageNoError;
 }
 
 static NSArray<NSString *> *supportedLanguages(void) {

@@ -15,7 +15,7 @@ import (
 )
 
 type controlOptions struct {
-	keyboard                         bool
+	keyboard, web, prepare           bool
 	clipboard                        bool
 	profile                          string
 	duration                         time.Duration
@@ -27,9 +27,11 @@ func parseControl(args []string) (controlOptions, error) {
 	f := flag.NewFlagSet("control", flag.ContinueOnError)
 	f.StringVar(&o.profile, "profile", "", "owner-only iOS OTA profile")
 	f.DurationVar(&o.duration, "duration", 5*time.Minute, "maximum session length, 1s to 30m")
+	f.BoolVar(&o.prepare, "prepare", false, "prepare local Vision without a phone or profile")
 	f.BoolVar(&o.check, "check", false, "check authenticated service discovery without reading the screen")
 	f.BoolVar(&o.keyboard, "keyboard", false, "attach a temporary keyboard at the start of the session")
 	f.BoolVar(&o.clipboard, "clipboard", false, "allow explicit Unicode paste and clipboard requests")
+	f.BoolVar(&o.web, "web", false, "view and control in a single local browser tab")
 	f.BoolVar(&o.native, "native", false, "use direct controls without a display stream")
 	f.BoolVar(&o.tree, "tree", false, "inspect accessibility without starting screen sharing")
 	f.BoolVar(&o.read, "read", false, "read the screen once using Vision on the Mac")
@@ -37,11 +39,17 @@ func parseControl(args []string) (controlOptions, error) {
 	if err := f.Parse(args); err != nil {
 		return o, err
 	}
+	if o.prepare {
+		if f.NArg() != 0 || f.NFlag() != 1 {
+			return o, errors.New("use --prepare alone")
+		}
+		return o, nil
+	}
 	if err := required(o.profile, "--profile"); err != nil {
 		return o, err
 	}
 	modes := 0
-	for _, m := range []bool{o.check, o.watch, o.read, o.tree, o.native} {
+	for _, m := range []bool{o.check, o.watch, o.read, o.tree, o.native, o.web} {
 		if m {
 			modes++
 		}
@@ -53,9 +61,24 @@ func parseControl(args []string) (controlOptions, error) {
 	return o, nil
 }
 
+func prepareVision() (int64, error) {
+	start := time.Now()
+	if err := checkVision(); err != nil {
+		return 0, &linkcore.CodedError{Code: "recognition_failed", Message: "Vision did not read the local bilingual test image"}
+	}
+	return time.Since(start).Milliseconds(), nil
+}
+
 func control(args []string) error {
 	o, err := parseControl(args)
 	if err != nil {
+		return err
+	}
+	if o.prepare {
+		elapsed, err := prepareVision()
+		if err == nil {
+			emit(map[string]any{"ok": true, "recognition_check_ms": elapsed})
+		}
 		return err
 	}
 	if _, err = linkcore.LoadConfig(o.profile); err != nil {
@@ -69,11 +92,10 @@ func control(args []string) error {
 		return callAndEmit(ctx, o.profile, linkcore.Request{Command: "tree"})
 	}
 	if o.check {
-		start := time.Now()
-		if err := checkVision(); err != nil {
-			return &linkcore.CodedError{Code: "recognition_failed", Message: "Vision did not read the local bilingual test image"}
+		elapsed, err := prepareVision()
+		if err != nil {
+			return err
 		}
-		elapsed := time.Since(start).Milliseconds()
 		ctx, stop := context.WithTimeout(ctx, 10*time.Second)
 		defer stop()
 		return linkcore.Call(ctx, o.profile, linkcore.Request{Command: "services"}, func(r linkcore.Response) {
@@ -178,6 +200,8 @@ func runControl(parent context.Context, o controlOptions, input io.Reader, outpu
 			if err == nil {
 				err = out.Encode(screen)
 			}
+		case o.web:
+			err = c.serveBrowser(ctx, out)
 		case o.watch:
 			err = c.watch(ctx, out)
 		default:

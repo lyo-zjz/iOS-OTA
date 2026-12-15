@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Control · iOS OTA</title>
+<link rel="stylesheet" href="/control.css">
+<script defer src="/control.js"></script>
+</head>
+<body>
+<header>
+ <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="9" y="3" width="14" height="26" rx="4"/><path d="M15 25h2M5 10Q1 16 5 22M27 10q4 6 0 12"/></svg>
+ <strong>iOS OTA</strong><span class="slash">/</span><span>Control</span>
+ <div class="session"><span id="status" role="status">Connecting</span><button id="stop">Stop</button></div>
+</header>
+<main>
+ <div id="stage">
+  <canvas id="screen" width="390" height="844" aria-label="Live iPhone screen"></canvas>
+  <span id="notice" aria-live="polite">Waiting for iPhone</span>
+ </div>
+ <aside>
+  <div class="title"><h1>iPhone</h1><span id="fps"></span></div>
+  <p id="size"></p>
+  <div class="buttons">
+   <button data-button="home"><svg viewBox="0 0 24 24"><path d="m3 11 9-8 9 8m-16-1v10h5v-6h4v6h5V10"/></svg>Home</button>
+   <button data-button="volume-down" aria-label="Volume down" title="Volume down"><svg viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3zm14 3h5"/></svg></button>
+   <button data-button="volume-up" aria-label="Volume up" title="Volume up"><svg viewBox="0 0 24 24"><path d="M3 9h4l6-5v16l-6-5H3zm14 3h5m-2.5-2.5v5"/></svg></button>
+  </div>
+  <form hidden id="composer" autocomplete="off">
+   <input aria-label="Text to insert" spellcheck="false" type="text" placeholder="Text" maxlength="8192" id="value">
+   <button>Insert</button>
+  </form>
+  <div id="receipt" aria-live="polite"></div>
+  <section aria-label="Inspector">
+   <div class="title">
+    <h2>Inspect</h2>
+    <div class="buttons">
+     <button data-inspect="read">Text</button>
+     <button data-inspect="tree">Controls</button>
+    </div>
+   </div>
+   <p id="info">Read text or inspect accessible controls.</p>
+   <ol id="items"></ol>
+  </section>
+ </aside>
+</main>
+</body>
+</html>

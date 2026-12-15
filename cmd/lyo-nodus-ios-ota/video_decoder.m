@@ -2,6 +2,7 @@
 #import <Foundation/Foundation.h>
 #import <VideoToolbox/VideoToolbox.h>
 #import <ImageIO/ImageIO.h>
+#import <CoreImage/CoreImage.h>
 
 struct VideoDecoder {
     CMVideoFormatDescriptionRef format;
@@ -55,7 +56,10 @@ static OSStatus configureDecoder(VideoDecoder *d, bool hevc,
     resetDecoder(d);
     d->format = format;
     VTDecompressionOutputCallbackRecord output = { received, d };
-    NSDictionary *attributes = @{ (id)kCVPixelBufferIOSurfacePropertiesKey: @{} };
+    NSDictionary *attributes = @{
+        (id)kCVPixelBufferIOSurfacePropertiesKey: @{},
+        (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
+    };
     status = VTDecompressionSessionCreate(NULL, format, NULL, (CFDictionaryRef)attributes,
                                           &output, &d->session);
     if (!status) VTSessionSetProperty(d->session, kVTDecompressionPropertyKey_RealTime, kCFBooleanTrue);
@@ -117,6 +121,34 @@ void video_decoder_destroy(VideoDecoder *d) {
     resetDecoder(d);
     CVBufferRelease(d->image);
     free(d);
+}
+
+// Use the hardware-backed YUV image directly, and downsample only for display.
+void *video_jpeg(void *buffer, const uint8_t **bytes, size_t *length) {
+    @autoreleasepool {
+        if (!buffer) return NULL;
+        static CIContext *context;
+        static CGColorSpaceRef space;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{
+            context = [[CIContext alloc] initWithOptions:@{kCIContextCacheIntermediates: @NO}];
+            space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        });
+        CIImage *image = [CIImage imageWithCVPixelBuffer:(CVPixelBufferRef)buffer];
+        CGFloat scale = MIN(1.0, 1600.0 / MAX(image.extent.size.height, image.extent.size.width));
+        if (scale < 1) {
+            CGSize size = image.extent.size;
+            CGAffineTransform fit = CGAffineTransformMakeScale(round(scale * size.width) / size.width,
+                                                                round(scale * size.height) / size.height);
+            image = [image imageByApplyingTransform:fit];
+        }
+        NSData *data = [context JPEGRepresentationOfImage:image colorSpace:space
+            options:@{(id)kCGImageDestinationLossyCompressionQuality: @0.80}];
+        if (!data.length) return NULL;
+        *bytes = data.bytes;
+        *length = data.length;
+        return (void *)CFRetain((CFTypeRef)data);
+    }
 }
 
 void *video_png(void *buffer, const uint8_t **bytes, size_t *length) {

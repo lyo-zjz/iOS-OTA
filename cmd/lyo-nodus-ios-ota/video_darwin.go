@@ -1,7 +1,7 @@
 package main
 
 /*
-#cgo LDFLAGS: -framework AppKit -framework AVFoundation -framework CoreVideo -framework CoreMedia -framework VideoToolbox -framework ImageIO -framework CoreGraphics -framework CoreFoundation -framework QuartzCore
+#cgo LDFLAGS: -framework AppKit -framework AVFoundation -framework CoreVideo -framework CoreMedia -framework VideoToolbox -framework ImageIO -framework CoreImage -framework Accelerate -framework CoreGraphics -framework CoreFoundation -framework QuartzCore
 #include "video.h"
 */
 import "C"
@@ -97,6 +97,20 @@ func (v *videoDisplay) snapshot(path string) (linkcore.VideoFrame, int, error) {
 	defer C.video_data_release(png)
 	_, _, err := linkcore.SaveScreenshot(path, unsafe.Slice((*byte)(unsafe.Pointer(ptr)), int(size)))
 	return frame, int(size), err
+}
+
+func (s *imageSample) jpeg() ([]byte, error) {
+	var size C.size_t
+	var ptr *C.uint8_t
+	data := C.video_jpeg(s.pixels, &ptr, &size)
+	if data == nil {
+		return nil, errors.New("image_encoding_failed")
+	}
+	defer C.video_data_release(data)
+	if size == 0 || size > 16<<20 {
+		return nil, errors.New("image_size_invalid")
+	}
+	return C.GoBytes(unsafe.Pointer(ptr), C.int(size)), nil
 }
 
 func (v *videoClient) show(run func() error) error {

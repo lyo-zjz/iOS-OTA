@@ -24,8 +24,9 @@ a network change. Generation alone can repeat across daemon launches. A new
 ID means reacquisition. A check refreshes Remote Service Discovery (RSD) and
 validates the phone identity without starting media, reading the screen or
 sending input. Control first recognizes a fixed local test image in Chinese
-and English. Run this check once after installation to prepare the local
-Vision model. A new executable can incur model compilation time. An advertised service still needs an actual operation to prove
+and English. The installer runs `"$OTA" control --prepare` to verify and
+warm this model without a profile or a phone. For managed deployments
+run `--check` with the profile to validate both Vision and services. A new executable can incur model compilation time. An advertised service still needs an actual operation to prove
 that it works. A cold pairing listener can coexist with a working session.
 The doctor distinguishes the configured endpoint from an authenticated
 round trip. The network client need not expose the Tailscale command line.
@@ -133,15 +134,20 @@ a new session. There is no daemon web listener.
 
 Tap or drag on the live display, use Home or the volume controls, and
 inspect the current screen using Text or Controls. The inspector refreshes
-only on request. Its results do not become reusable touch coordinates.
+only on request. While Vision reads text, input remains available. Acting
+before a previous text inspection finishes discards that reading. Its results do not become reusable touch coordinates.
 With `--clipboard`, Insert pastes plain text at the current verified
 insertion point. It does not press Return. No clipboard reading, frame
 export or Mac command execution is exposed to the browser. Keep the
 terminal interface for scripted actions with postconditions.
 
-The viewer shows the latest available portrait frame and the time to
+The viewer shows the latest available portrait frame with a long edge
+of up to 1600 pixels. Recognition and PNG export still use the full
+source. The action readout shows the time to
 receive an action receipt on this Mac. One frame can be in transit.
 Late pictures are skipped. Input on an old or changed screen is refused.
+Read-only inspection uses the latest image and can resample when a
+layout transition would invalidate a reading.
 An acknowledgement alone does not establish an app-side result.
 
 ## Independent native control

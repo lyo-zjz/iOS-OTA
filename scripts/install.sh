@@ -11,5 +11,6 @@ staged_binary="$(mktemp "${binary_directory}/.lyo-nodus-ios-ota.XXXXXX")"
 trap 'rm -f -- "${staged_binary}"' EXIT
 cp "${module_directory}/.build/lyo-nodus-ios-ota" "${staged_binary}"
 chmod 0755 "${staged_binary}"
+"${staged_binary}" control --prepare
 mv -f "${staged_binary}" "${binary_directory}/lyo-nodus-ios-ota"
 printf 'Installed %s; service activation is separate\n' "${binary_directory}/lyo-nodus-ios-ota"

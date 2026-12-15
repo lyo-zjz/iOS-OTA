@@ -36,7 +36,12 @@ random key in the first WebSocket message identify one local tab. Never
 send the key in the HTTP path or keep browser-side session state. Only
 embedded static resources and a limited set of typed Control requests
 are available. One acknowledged image, one outgoing image and one input
-can be active. Slow inspection must not pause video decoding. Closing
+can be active. Use the luma plane for the screen-change grid. Scale the
+preview independently of the recognition input. Slow inspection must
+not pause video decoding. An independent local Vision request can overlap
+the input receipt. Never let two requests own the paired service reply slot.
+The installer prepares Vision on a static local image before replacing
+an executable. Closing
 the viewer ends the operation and leaves the outer tunnel alone.
 
 ## Video

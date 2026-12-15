@@ -9,6 +9,7 @@ void video_decoder_destroy(VideoDecoder *);
 void *video_image_copy(VideoDecoder *);
 void video_image_release(void *);
 void *video_png(void *, const uint8_t **, size_t *);
+void *video_jpeg(void *, const uint8_t **, size_t *);
 void video_data_release(void *);
 void *control_test_image(void);
 char *control_languages(void);
