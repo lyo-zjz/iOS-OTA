@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.4.0 · 2026-12-15
+Revision 2.4.1 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -154,7 +154,10 @@ case-sensitive. Labels use the same exact text rules as Vision. For example,
 ~~~
 
 An interactive session reuses the display metadata and accessibility
-connections until it closes. A one-shot query releases them on return.
+connections until it closes. The next read can query the same process
+root only after another foreground hit. Confirm the returned root identity
+and inspect the display in parallel. A changed orientation discards the
+observation. A one-shot query releases them on return.
 Every read still requests a fresh snapshot. Closing either channel
 invalidates its outstanding request. No response can transfer to a new one. Resolve the display in
 logical points. Ask the phone which application owns a point in its content
@@ -179,7 +182,11 @@ transfer. Clipboard access is off otherwise. Use `--keyboard` to attach the phon
 session start when typing is expected. Otherwise a first key or paste
 attaches it. This can hide the on-screen keyboard. Control reuses the
 attachment for subsequent keys, checks current focus before each write
-and releases the keyboard on exit. No background clipboard polling or
+and releases the keyboard on exit. During consecutive edits the Mac
+retains only a local reference to the verified first responder. Before
+the next key, query the foreground hit and the field's current traits,
+identity, visibility and editing state. A changed or ambiguous target
+stops the operation. The next inspection returns a new observation. No background clipboard polling or
 keyboard survives a session. Text entry and submission remain separate.
 Allow the first key to finish attachment before measuring sustained rates.
 
