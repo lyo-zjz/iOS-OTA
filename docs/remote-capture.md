@@ -1,6 +1,6 @@
 # Remote Capture
 
-Document revision: 2.0.0
+Document revision: 2.1.0
 Revised: 2026-12-15
 Status: current iOS OTA capture contract
 
@@ -61,8 +61,10 @@ a subsequent frame to confirm the result. Never replay a partial gesture.
 Only an explicit frame request writes a new owner-only PNG on the Mac.
 It uses the most recent decoded video image, with its original frame
 sequence and receive time. Use Screenshot when original device pixels
-are required. Closing control input ends capture. All modes leave
-audio, clipboard, location, and unrelated app operations alone.
+are required. Closing control input ends capture. Video leaves audio,
+clipboard, location and unrelated app operations alone. [Control](control.md)
+offers opt-in system output and temporary clipboard changes for interactive
+sessions. The two functions have independent switches.
 
 The codec in `video_ready` comes from the received video parameters.
 Check for a decoded frame even when the transport is reporting traffic.

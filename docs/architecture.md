@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.1.0`
+Document revision: `2.2.0`
 
 Revised: `2026-12-15`
 
@@ -41,8 +41,16 @@ preview independently of the recognition input. Slow inspection must
 not pause video decoding. An independent local Vision request can overlap
 the input receipt. Never let two requests own the paired service reply slot.
 The installer prepares Vision on a static local image before replacing
-an executable. Closing
-the viewer ends the operation and leaves the outer tunnel alone.
+an executable. Closing the viewer ends the operation and leaves the outer tunnel alone.
+
+Only explicit visual Control sessions can add system output. One client
+session identifier binds the two media tracks. A second negotiated
+tunnel socket receives only AAC-ELD from its own peer, port, payload
+type and SSRC. Send receiver reports through silence. Stop both tracks
+on cancellation or an interrupted start. The owner's existing local
+socket carries bounded, length-delimited audio and video access units.
+The CLI decodes audio and plays through a bounded AudioToolbox queue.
+Drop old output on congestion. Never log or persist media payloads.
 
 ## Video
 

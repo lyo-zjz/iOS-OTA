@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.5.0 · 2026-12-15
+Revision 2.6.0 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -150,6 +150,21 @@ Read-only inspection uses the latest image and can resample when a
 layout transition would invalidate a reading.
 An acknowledgement alone does not establish an app-side result.
 
+## System audio
+
+Use `--audio` with a visual interactive session to play iPhone **system
+output** through the paired Mac. For example, run
+`"$OTA" control --profile "$profile" --web --audio --duration 2m`.
+Audio starts with the terminal command. A browser tab controls the display.
+The sound is rendered by the Mac process, so the browser mute button does
+not stop it. Stop Control to end both. Choose a suitable Mac output first.
+
+Audio is off by default. There is no microphone request, file recording,
+network audio listener or audio delivery to the browser. A silent phone
+can send no audio packets. When enabled, the command reports aggregate
+packet, decoded and playback counts at the end. These confirm processing
+on the Mac. Actual audibility depends on device settings and content.
+
 ## Independent native control
 
 Run `"$OTA" control --profile "$profile" --native --duration 5m` for
@@ -266,13 +281,20 @@ This target is not part of the bridge or its installation.
 
 ### Chat rehearsal
 
-Control Fixture 1.1.0 (2) has a disposable composer. Its Send control
+Control Fixture 1.2.0 (3) has a disposable composer. Its Send control
 only appends text in local memory. Use `draft` to select the ordinary
 field. Type a unique message, check the echo and enabled `send` control,
 tap it once, then check for the new message, one increment in the local
 count and a cleared draft. Repeated text or an interrupted result needs
 inspection before taking any new action. The fixture has no real recipient
 or social account. An input test never authorizes live messaging.
+
+### Audio rehearsal
+
+The same fixture includes a Tone button. It synthesizes one quiet local
+tone on demand. Verify that an idle session can receive the tone after
+more than 20 seconds of silence. Close Control and check the audio counts.
+No music library or microphone access is required.
 
 ## Integration references
 
