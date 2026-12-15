@@ -24,6 +24,7 @@ type Request struct {
 }
 
 type Response struct {
+	Tree *ControlTree `json:"tree,omitempty"`
 	*Continuity
 	Services      *Services          `json:"services,omitempty"`
 	DaemonVersion string             `json:"daemon_version,omitempty"`
@@ -270,7 +271,7 @@ func validateCommand(request Request) error {
 		return coded("control_request_invalid", "test_run is only valid for run-tests", nil)
 	}
 	switch request.Command {
-	case "status", "stop", "screenshot", "services":
+	case "status", "stop", "screenshot", "services", "tree":
 		if request.AppPath != "" || request.BundleIdentifier != "" {
 			return coded("control_request_invalid", fmt.Sprintf("%s does not accept an operation target", request.Command), nil)
 		}

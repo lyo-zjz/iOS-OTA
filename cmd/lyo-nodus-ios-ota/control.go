@@ -15,9 +15,9 @@ import (
 )
 
 type controlOptions struct {
-	profile            string
-	duration           time.Duration
-	check, read, watch bool
+	profile                  string
+	duration                 time.Duration
+	check, read, watch, tree bool
 }
 
 func parseControl(args []string) (controlOptions, error) {
@@ -26,6 +26,7 @@ func parseControl(args []string) (controlOptions, error) {
 	f.StringVar(&o.profile, "profile", "", "owner-only iOS OTA profile")
 	f.DurationVar(&o.duration, "duration", 5*time.Minute, "maximum session length, 1s to 30m")
 	f.BoolVar(&o.check, "check", false, "check authenticated service discovery without reading the screen")
+	f.BoolVar(&o.tree, "tree", false, "inspect accessibility without starting screen sharing")
 	f.BoolVar(&o.read, "read", false, "read the screen once using Vision on the Mac")
 	f.BoolVar(&o.watch, "watch", false, "report changes to on-screen text until the session ends")
 	if err := f.Parse(args); err != nil {
@@ -35,12 +36,12 @@ func parseControl(args []string) (controlOptions, error) {
 		return o, err
 	}
 	modes := 0
-	for _, m := range []bool{o.check, o.watch, o.read} {
+	for _, m := range []bool{o.check, o.watch, o.read, o.tree} {
 		if m {
 			modes++
 		}
 	}
-	if f.NArg() != 0 || modes > 1 || o.check && f.NFlag() != 2 ||
+	if f.NArg() != 0 || modes > 1 || (o.check || o.tree) && f.NFlag() != 2 ||
 		o.duration < time.Second || o.duration > 30*time.Minute || o.duration%time.Second != 0 {
 		return o, errors.New("choose one Control mode and 1 to 1800 whole seconds")
 	}
@@ -57,6 +58,11 @@ func control(args []string) error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	if o.tree {
+		ctx, stop := context.WithTimeout(ctx, 18*time.Second)
+		defer stop()
+		return callAndEmit(ctx, o.profile, linkcore.Request{Command: "tree"})
+	}
 	if o.check {
 		start := time.Now()
 		if err := checkVision(); err != nil {
@@ -97,6 +103,7 @@ type controller struct {
 	actions    chan linkcore.VideoAction
 	receipts   chan linkcore.Response
 	ready      chan struct{}
+	abort      context.CancelFunc
 }
 
 func (c *controller) consume(r linkcore.Response) error {
@@ -113,7 +120,7 @@ func (c *controller) consume(r linkcore.Response) error {
 			close(c.ready)
 		}
 	}
-	if r.Event == "video_gesture" {
+	if r.Event == "video_gesture" || r.Event == "control_reply" {
 		select {
 		case c.receipts <- r:
 		default:
@@ -126,9 +133,9 @@ func (c *controller) consume(r linkcore.Response) error {
 func runControl(parent context.Context, o controlOptions, input io.Reader, output io.Writer) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	c := &controller{ready: make(chan struct{}), actions: make(chan linkcore.VideoAction), receipts: make(chan linkcore.Response, 1)}
+	c := &controller{abort: cancel, ready: make(chan struct{}), actions: make(chan linkcore.VideoAction), receipts: make(chan linkcore.Response, 1)}
 	defer c.display.close()
-	request := linkcore.VideoRequest{Seconds: int(o.duration / time.Second), Interactive: !o.read && !o.watch}
+	request := linkcore.VideoRequest{Seconds: int(o.duration / time.Second), Interactive: !o.read && !o.watch, Control: !o.read && !o.watch}
 	stream := make(chan error, 1)
 	go func() {
 		err := linkcore.CallVideo(ctx, o.profile, request, c.actions, c.consume)

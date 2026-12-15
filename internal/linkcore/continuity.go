@@ -38,7 +38,7 @@ func (s *Session) Services(ctx context.Context) (Services, error) {
 	}, nil
 }
 
-func (d *Daemon) services(parent context.Context) Response {
+func (d *Daemon) inspect(parent context.Context, method string) Response {
 	if !d.operationMu.TryLock() {
 		return errorResponse(coded("session_busy", "another operation owns the device session", nil))
 	}
@@ -47,15 +47,25 @@ func (d *Daemon) services(parent context.Context) Response {
 	if session == nil {
 		return errorResponse(coded("session_not_active", "no active RemotePairing session", nil))
 	}
-	ctx, cancel := context.WithTimeout(parent, 6*time.Second)
+	timeout := 6 * time.Second
+	if method == "tree" {
+		timeout = 16 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
-	services, err := session.Services(ctx)
+	r := snapshotResponse(d.Snapshot())
+	r.Event = method
+	var err error
+	if method == "tree" {
+		r.Tree, err = session.Tree(ctx)
+	} else {
+		var services Services
+		services, err = session.Services(ctx)
+		r.Services = &services
+	}
 	if err != nil {
 		return errorResponse(err)
 	}
-	r := snapshotResponse(d.Snapshot())
-	r.Event = "services"
-	r.Services = &services
 	return r
 }
 

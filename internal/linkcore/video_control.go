@@ -14,13 +14,14 @@ import (
 )
 
 type VideoRequest struct {
+	Control     bool `json:"control,omitempty"`
 	Check       bool `json:"check,omitempty"`
 	Interactive bool `json:"interactive,omitempty"`
 	Seconds     int  `json:"seconds,omitempty"`
 }
 
 func validateVideo(r *VideoRequest) error {
-	if r == nil || r.Check && (r.Interactive || r.Seconds != 0) ||
+	if r == nil || r.Control && !r.Interactive || r.Check && (r.Interactive || r.Seconds != 0) ||
 		!r.Check && (r.Seconds < 1 || r.Seconds > 1800) {
 		return coded("video_request_invalid", "use a service check or a duration of 1 to 1800 seconds", nil)
 	}
@@ -39,6 +40,13 @@ type VideoAction struct {
 func (a VideoAction) Validate() error {
 	_, err := a.gesture()
 	return err
+}
+
+func (a VideoAction) validateFor(r VideoRequest) error {
+	if r.Control && a.Action == "tree" && a.Point == nil && a.From == nil && a.To == nil && a.DurationMS == 0 {
+		return nil
+	}
+	return a.Validate()
 }
 
 func (a VideoAction) gesture() (SwipeRequest, error) {
@@ -89,7 +97,7 @@ func (d *Daemon) serveVideo(parent context.Context, c net.Conn, in io.Reader, r 
 		defer lock.Unlock()
 		resp.Generation = generation
 		_ = c.SetWriteDeadline(time.Now().Add(2 * time.Second))
-		if resp.Event == "video_gesture" {
+		if resp.Event == "video_gesture" || resp.Event == "control_reply" {
 			busy.Store(false)
 		}
 		if resp.Frame != nil {
@@ -104,7 +112,7 @@ func (d *Daemon) serveVideo(parent context.Context, c net.Conn, in io.Reader, r 
 		}
 		return nil
 	}
-	input := make(chan SwipeRequest, 1)
+	input := make(chan VideoAction, 1)
 	go func() {
 		lines := bufio.NewScanner(in)
 		lines.Buffer(make([]byte, 2048), 2048)
@@ -120,8 +128,7 @@ func (d *Daemon) serveVideo(parent context.Context, c net.Conn, in io.Reader, r 
 				end(coded("video_input_invalid", "malformed video input", nil))
 				return
 			}
-			req, err := action.gesture()
-			if err != nil {
+			if err := action.validateFor(r); err != nil {
 				end(err)
 				return
 			}
@@ -134,7 +141,7 @@ func (d *Daemon) serveVideo(parent context.Context, c net.Conn, in io.Reader, r 
 				return
 			}
 			select {
-			case input <- req:
+			case input <- action:
 			case <-ctx.Done():
 				return
 			}
@@ -211,7 +218,11 @@ func CallVideo(ctx context.Context, profile string, request VideoRequest, action
 			}
 		}
 	}()
-	return readVideo(bufio.NewReaderSize(c, 16384), consume)
+	size := 16384
+	if request.Control {
+		size = 2 << 20
+	}
+	return readVideo(bufio.NewReaderSize(c, size), consume)
 }
 
 func readVideo(in *bufio.Reader, consume func(Response) error) error {

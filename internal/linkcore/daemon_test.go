@@ -15,7 +15,7 @@ import (
 
 type fakeSession struct {
 	services     func(context.Context) (Services, error)
-	video        func(context.Context, VideoRequest, <-chan SwipeRequest, func(Response) error) (VideoStats, error)
+	video        func(context.Context, VideoRequest, <-chan VideoAction, func(Response) error) (VideoStats, error)
 	swipe        func(context.Context, SwipeRequest) (SwipeReceipt, error)
 	sample       func(context.Context, SampleRequest, func(SampleObservation) error) (SampleSummary, error)
 	runTests     func(context.Context, TestRunRequest, io.Writer, string) ([]testmanagerd.TestSuite, error)
@@ -27,6 +27,8 @@ type fakeSession struct {
 	readApp      func(context.Context, string) (*AppIdentity, error)
 	installedApp *AppIdentity
 }
+
+func (s *fakeSession) Tree(context.Context) (*ControlTree, error) { return &ControlTree{}, nil }
 
 func (s *fakeSession) Services(ctx context.Context) (Services, error) {
 	if s.services != nil {
@@ -46,7 +48,7 @@ func (s *fakeSession) RunTests(ctx context.Context, request TestRunRequest, log 
 	return nil, nil
 }
 
-func (s *fakeSession) Video(ctx context.Context, request VideoRequest, input <-chan SwipeRequest, emit func(Response) error) (VideoStats, error) {
+func (s *fakeSession) Video(ctx context.Context, request VideoRequest, input <-chan VideoAction, emit func(Response) error) (VideoStats, error) {
 	return s.video(ctx, request, input, emit)
 }
 

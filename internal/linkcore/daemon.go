@@ -51,7 +51,8 @@ type Daemon struct {
 
 type sessionHandle interface {
 	Services(context.Context) (Services, error)
-	Video(context.Context, VideoRequest, <-chan SwipeRequest, func(Response) error) (VideoStats, error)
+	Tree(context.Context) (*ControlTree, error)
+	Video(context.Context, VideoRequest, <-chan VideoAction, func(Response) error) (VideoStats, error)
 	Swipe(context.Context, SwipeRequest) (SwipeReceipt, error)
 	OpenLocation(context.Context) (locationDriver, error)
 	Sample(context.Context, SampleRequest, func(SampleObservation) error) (SampleSummary, error)
@@ -369,8 +370,12 @@ func (d *Daemon) handleConnection(ctx context.Context, connection net.Conn) {
 		if err := encoder.Encode(result); err == nil {
 			_, _ = connection.Write(result.ScreenshotPNG)
 		}
-	case "services":
-		_ = encoder.Encode(d.services(ctx))
+	case "services", "tree":
+		operation, cancel := context.WithCancel(ctx)
+		defer cancel()
+		go func() { _, _ = io.Copy(io.Discard, input); cancel() }()
+		_ = connection.SetWriteDeadline(time.Now().Add(20 * time.Second))
+		_ = encoder.Encode(d.inspect(operation, request.Command))
 	case "status":
 		_ = encoder.Encode(snapshotResponse(d.Snapshot()))
 	case "app-read":

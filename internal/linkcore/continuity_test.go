@@ -11,22 +11,22 @@ func TestContinuityFollowsAcquisitionOnly(t *testing.T) {
 	d := testDaemon(t)
 	inner := &fakeSession{}
 	d.openSession = func(context.Context, Config) (sessionHandle, error) { return inner, nil }
-	if d.Snapshot().Continuity != nil || d.services(ctx).ErrorCode != "session_not_active" {
+	if d.Snapshot().Continuity != nil || d.inspect(ctx, "services").ErrorCode != "session_not_active" {
 		t.Fatal("unexpected cold session")
 	}
 	d.establish(ctx)
-	start := d.services(ctx)
+	start := d.inspect(ctx, "services")
 	if !start.OK || start.Continuity == nil || start.SessionID == "" || start.ConnectedAt.IsZero() || !start.Services.Touch || start.DaemonVersion != ModuleVersion {
 		t.Fatalf("services: %+v", start)
 	}
 	inner.services = func(context.Context) (Services, error) {
 		return Services{}, coded("rsd_discovery_failed", "inner failure", nil)
 	}
-	if got := d.services(ctx); got.ErrorCode != "rsd_discovery_failed" {
+	if got := d.inspect(ctx, "services"); got.ErrorCode != "rsd_discovery_failed" {
 		t.Fatalf("probe: %v", got)
 	}
 	d.operationMu.Lock()
-	if got := d.services(ctx); got.ErrorCode != "session_busy" {
+	if got := d.inspect(ctx, "services"); got.ErrorCode != "session_busy" {
 		t.Errorf("busy probe: %v", got)
 	}
 	d.operationMu.Unlock()
@@ -40,7 +40,7 @@ func TestContinuityFollowsAcquisitionOnly(t *testing.T) {
 	}
 	inner = &fakeSession{}
 	d.establish(ctx)
-	next := d.services(ctx)
+	next := d.inspect(ctx, "services")
 	if next.SessionID == start.SessionID || next.Generation != start.Generation+1 || next.SessionLosses != 1 {
 		t.Fatal("reacquisition reused its receipt")
 	}

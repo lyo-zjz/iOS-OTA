@@ -200,8 +200,8 @@ func TestVideoLeaseAndCancellation(t *testing.T) {
 			defer client.Close()
 			_ = client.SetDeadline(time.Now().Add(3 * time.Second))
 			data := []byte{0, 10, 123, 0, 1, 255}
-			received := make(chan SwipeRequest, 1)
-			s := &fakeSession{video: func(ctx context.Context, r VideoRequest, in <-chan SwipeRequest, emit func(Response) error) (VideoStats, error) {
+			received := make(chan VideoAction, 1)
+			s := &fakeSession{video: func(ctx context.Context, r VideoRequest, in <-chan VideoAction, emit func(Response) error) (VideoStats, error) {
 				stats := VideoStats{Frames: 1}
 				if err := emit(Response{OK: true, Event: "video_access_unit", FrameData: data, Frame: &VideoFrame{Sequence: 1, Codec: "hevc", Bytes: len(data), ReceivedAt: time.Now()}}); err != nil {
 					return stats, err

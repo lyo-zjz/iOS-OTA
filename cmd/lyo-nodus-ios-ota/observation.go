@@ -26,6 +26,14 @@ type grid [cols * rows]byte
 type rect [4]float64
 
 type element struct {
+	Index      int     `json:"index,omitempty"`
+	Parent     int     `json:"parent,omitempty"`
+	Identifier string  `json:"identifier,omitempty"`
+	Role       string  `json:"role,omitempty"`
+	Disabled   bool    `json:"disabled,omitempty"`
+	Secure     bool    `json:"secure,omitempty"`
+	Focused    bool    `json:"focused,omitempty"`
+	Selected   bool    `json:"selected,omitempty"`
 	Text       string  `json:"text"`
 	Bounds     rect    `json:"bounds"`
 	Confidence float64 `json:"confidence,omitempty"`
@@ -43,20 +51,32 @@ type observation struct {
 }
 
 type selector struct {
-	Text string `json:"text,omitempty"`
+	Identifier string `json:"identifier,omitempty"`
+	Label      string `json:"label,omitempty"`
+	Role       string `json:"role,omitempty"`
+	Text       string `json:"text,omitempty"`
 }
 
 func normalized(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 func (q selector) valid() bool {
-	return len(q.Text) <= 1024 && normalized(q.Text) != ""
+	if q.native() {
+		return q.Text == "" && len(q.Role) <= 40 && len(q.Label)+len(q.Identifier) <= 1024 &&
+			((q.Identifier != "" && q.Label == "" && normalized(q.Identifier) != "") || (q.Label != "" && q.Identifier == "" && normalized(q.Label) != ""))
+	}
+	return q.Role == "" && len(q.Text) <= 1024 && normalized(q.Text) != ""
 }
 
+func (q selector) native() bool { return q.Identifier != "" || q.Label != "" }
+
 func (o *observation) find(q selector) []element {
-	name := normalized(q.Text)
+	name := normalized(q.Text + q.Label)
 	found := make([]element, 0)
 	for _, item := range o.Items {
-		if strings.EqualFold(normalized(item.Text), name) {
+		if q.Role != "" && item.Role != q.Role {
+			continue
+		}
+		if q.Identifier != "" && item.Identifier == q.Identifier || q.Identifier == "" && strings.EqualFold(normalized(item.Text), name) {
 			found = append(found, item)
 		}
 	}
@@ -170,7 +190,7 @@ func (c *controller) wait(ctx context.Context, q selector, after time.Time, time
 	ctx, stop := context.WithTimeout(ctx, timeout)
 	defer stop()
 	for {
-		o, err := c.observe(ctx, after)
+		o, err := c.query(ctx, q, after)
 		if err != nil {
 			return nil, err
 		}

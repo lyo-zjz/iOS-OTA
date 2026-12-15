@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 )
 
-func (s *Session) Video(parent context.Context, r VideoRequest, input <-chan SwipeRequest, emit func(Response) error) (stats VideoStats, result error) {
+func (s *Session) Video(parent context.Context, r VideoRequest, input <-chan VideoAction, emit func(Response) error) (stats VideoStats, result error) {
 	if err := validateVideo(&r); err != nil {
 		return stats, err
 	}
@@ -110,7 +110,24 @@ func (s *Session) Video(parent context.Context, r VideoRequest, input <-chan Swi
 				select {
 				case <-ctx.Done():
 					return
-				case req := <-input:
+				case action := <-input:
+					if action.Action == "tree" {
+						tree, e := readControls(ctx, device)
+						resp := Response{OK: e == nil, Event: "control_reply", Tree: tree}
+						if e != nil {
+							resp.ErrorCode = errorCode(e)
+						}
+						if sendErr := emit(resp); sendErr != nil {
+							cancel(sendErr)
+							return
+						}
+						continue
+					}
+					req, err := action.gesture()
+					if err != nil {
+						cancel(err)
+						return
+					}
 					var receipt SwipeReceipt
 					if err := drag(ctx, conn, handle, req, &receipt); err != nil {
 						cancel(err)

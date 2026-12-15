@@ -143,3 +143,40 @@ func TestScreenRPCDispatchAndCancellation(t *testing.T) {
 		t.Fatal(result, err)
 	}
 }
+
+func TestControlNativeSelectorAndFreshness(t *testing.T) {
+	now := time.Now()
+	tree := linkcore.ControlTree{Width: 440, Height: 956, Received: now, Nodes: []linkcore.ControlNode{
+		{Role: "button", Label: "语音", Identifier: "voice"},
+		{Role: "text", Label: "语音"},
+	}}
+	before := observation{Generation: 11, Width: 1328, Height: 2896, Received: now.Add(-time.Second)}
+	current := before
+	current.Frame = 25
+	screen, err := readTree(&tree, &before, &current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := screen.unique(selector{Label: "语音"}); err != errAmbiguous {
+		t.Fatal("duplicate label")
+	}
+	for _, q := range []selector{{Label: "语音", Role: "button"}, {Identifier: "voice"}} {
+		if !q.valid() || !q.native() {
+			t.Fatal(q)
+		}
+		if v, err := screen.unique(q); err != nil || v.Identifier != "voice" {
+			t.Fatal(v, err)
+		}
+	}
+	if _, err := screen.unique(selector{Identifier: "Voice"}); err != errMissing {
+		t.Fatal("identifier must be exact")
+	}
+	current.Generation++
+	if _, err := readTree(&tree, &before, &current); err != errStale {
+		t.Fatal(err)
+	}
+	tree.Width = 756
+	if _, err := readTree(&tree, &before, &before); err == nil {
+		t.Fatal("mismatched coordinates")
+	}
+}

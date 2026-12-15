@@ -208,12 +208,15 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 		return nil, errStale
 	}
 	switch r.Method {
-	case "stop", "read":
+	case "stop", "read", "tree":
 		if !strictObject(r.Params, &struct{}{}) {
 			return nil, errParams
 		}
 		if r.Method == "stop" {
 			return true, nil
+		}
+		if r.Method == "tree" {
+			return c.nativeRead(ctx, time.Time{})
 		}
 		return c.observe(ctx, time.Time{})
 	case "find", "wait":
@@ -231,7 +234,7 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 			}
 			return c.wait(ctx, p.selector, time.Time{}, timeout)
 		}
-		o, err := c.observe(ctx, time.Time{})
+		o, err := c.query(ctx, p.selector, time.Time{})
 		if err != nil {
 			return nil, err
 		}
@@ -307,30 +310,41 @@ func (c *controller) perform(ctx context.Context, r rpcRequest) (any, error) {
 	if err != nil || check.Expect == nil && check.Timeout != 0 || check.Expect != nil && !check.Expect.valid() {
 		return nil, errParams
 	}
-	if target.valid() || check.Expect != nil {
-		before, err := c.observe(ctx, time.Time{})
+	if check.Expect != nil && (!target.valid() || target.native() != check.Expect.native()) {
+		before, err := c.query(ctx, *check.Expect, time.Time{})
 		if err != nil {
 			return nil, err
 		}
-		if check.Expect != nil && len(before.find(*check.Expect)) != 0 {
+		if len(before.find(*check.Expect)) != 0 {
 			return nil, errors.New("already_visible")
 		}
-		var bounds rect
-		if target.valid() {
-			item, err := before.unique(target)
-			if err != nil {
-				return nil, err
-			}
-			if item.Confidence < 0.5 {
-				return nil, errors.New("low_confidence")
-			}
-			bounds = item.Bounds
-			a.Point = bounds.center()
-		}
-		if !c.unchanged(before, bounds) {
+		if !c.unchanged(before, rect{}) {
 			return nil, errStale
 		}
-	} else {
+	}
+	if target.valid() {
+		before, err := c.query(ctx, target, time.Time{})
+		if err != nil {
+			return nil, err
+		}
+		if check.Expect != nil && target.native() == check.Expect.native() && len(before.find(*check.Expect)) != 0 {
+			return nil, errors.New("already_visible")
+		}
+		item, err := before.unique(target)
+		if err != nil {
+			return nil, err
+		}
+		if item.Disabled || item.Secure {
+			return nil, errors.New("target_unavailable")
+		}
+		if !target.native() && item.Confidence < 0.5 {
+			return nil, errors.New("low_confidence")
+		}
+		if !c.unchanged(before, item.Bounds) {
+			return nil, errStale
+		}
+		a.Point = item.Bounds.center()
+	} else if check.Expect == nil {
 		current, err := c.display.sample(c.generation)
 		if err != nil {
 			return nil, err
