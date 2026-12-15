@@ -23,11 +23,35 @@ int control_grid(void *buffer, uint8_t *out, int width, int height) {
     }
 }
 
+static NSArray<NSString *> *supportedLanguages(void) {
+    static NSArray<NSString *> *languages;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        VNRecognizeTextRequest *request = [[[VNRecognizeTextRequest alloc] init] autorelease];
+        request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
+        NSArray *available = [request supportedRecognitionLanguagesAndReturnError:NULL];
+        NSMutableOrderedSet *order = [NSMutableOrderedSet orderedSet];
+        for (NSString *lang in @[@"zh-Hans", @"zh-Hant", @"en-US"]) {
+            if ([available containsObject:lang]) [order addObject:lang];
+        }
+        [order addObjectsFromArray:available];
+        languages = [order.array copy];
+    });
+    return languages;
+}
+
+char *control_languages(void) {
+    @autoreleasepool {
+        return strdup([supportedLanguages() componentsJoinedByString:@","].UTF8String);
+    }
+}
+
 void *control_text(void *buffer, const uint8_t **bytes, size_t *length) {
     @autoreleasepool {
         VNRecognizeTextRequest *request = [[[VNRecognizeTextRequest alloc] init] autorelease];
         request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
-        request.recognitionLanguages = @[@"zh-Hans", @"zh-Hant", @"en-US"];
+        request.recognitionLanguages = supportedLanguages();
+        request.automaticallyDetectsLanguage = YES;
         request.usesLanguageCorrection = NO;
         VNImageRequestHandler *handler = [[[VNImageRequestHandler alloc]
             initWithCVPixelBuffer:(CVPixelBufferRef)buffer options:@{}] autorelease];

@@ -21,6 +21,11 @@ func (s *Session) Video(parent context.Context, r VideoRequest, input <-chan Vid
 	if err != nil {
 		return stats, err
 	}
+	if r.Native {
+		ctx, cancel := context.WithTimeout(parent, time.Duration(r.Seconds)*time.Second)
+		defer cancel()
+		return stats, runInput(ctx, device, true, input, emit)
+	}
 	if device.Rsd.GetPort(display.ServiceName) == 0 {
 		return stats, coded("video_unavailable", "DisplayService is not advertised on the paired device", nil)
 	}
@@ -93,51 +98,11 @@ func (s *Session) Video(parent context.Context, r VideoRequest, input <-chan Vid
 	ctx, cancel := context.WithCancelCause(clock)
 	defer cancel(nil)
 	if r.Interactive {
-		service, disarm, closeTouch := touchServiceContext(ctx, 6*time.Second)
-		defer closeTouch()
-		conn, handle, err := openTouchscreen(service, device)
-		if err != nil {
-			return stats, err
-		}
-		defer conn.Close()
-		if !disarm() || ctx.Err() != nil {
-			return stats, coded("swipe_discovery_failed", "touchscreen discovery interrupted", ctx.Err())
-		}
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case action := <-input:
-					if action.Action == "tree" {
-						tree, e := readControls(ctx, device)
-						resp := Response{OK: e == nil, Event: "control_reply", Tree: tree}
-						if e != nil {
-							resp.ErrorCode = errorCode(e)
-						}
-						if sendErr := emit(resp); sendErr != nil {
-							cancel(sendErr)
-							return
-						}
-						continue
-					}
-					req, err := action.gesture()
-					if err != nil {
-						cancel(err)
-						return
-					}
-					var receipt SwipeReceipt
-					if err := drag(ctx, conn, handle, req, &receipt); err != nil {
-						cancel(err)
-						return
-					}
-					if err := emit(Response{OK: true, Event: "video_gesture", Swipe: &receipt}); err != nil {
-						cancel(err)
-						return
-					}
-				}
+			if err := runInput(ctx, device, false, input, emit); err != nil {
+				cancel(err)
 			}
 		}()
 		defer func() { cancel(nil); <-done }()

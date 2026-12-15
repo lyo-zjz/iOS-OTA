@@ -15,9 +15,9 @@ import (
 )
 
 type controlOptions struct {
-	profile                  string
-	duration                 time.Duration
-	check, read, watch, tree bool
+	profile                          string
+	duration                         time.Duration
+	check, read, watch, tree, native bool
 }
 
 func parseControl(args []string) (controlOptions, error) {
@@ -26,6 +26,7 @@ func parseControl(args []string) (controlOptions, error) {
 	f.StringVar(&o.profile, "profile", "", "owner-only iOS OTA profile")
 	f.DurationVar(&o.duration, "duration", 5*time.Minute, "maximum session length, 1s to 30m")
 	f.BoolVar(&o.check, "check", false, "check authenticated service discovery without reading the screen")
+	f.BoolVar(&o.native, "native", false, "use direct controls without a display stream")
 	f.BoolVar(&o.tree, "tree", false, "inspect accessibility without starting screen sharing")
 	f.BoolVar(&o.read, "read", false, "read the screen once using Vision on the Mac")
 	f.BoolVar(&o.watch, "watch", false, "report changes to on-screen text until the session ends")
@@ -36,7 +37,7 @@ func parseControl(args []string) (controlOptions, error) {
 		return o, err
 	}
 	modes := 0
-	for _, m := range []bool{o.check, o.watch, o.read, o.tree} {
+	for _, m := range []bool{o.check, o.watch, o.read, o.tree, o.native} {
 		if m {
 			modes++
 		}
@@ -75,8 +76,9 @@ func control(args []string) error {
 			if r.OK {
 				emit(struct {
 					linkcore.Response
-					RecognitionMS int64 `json:"recognition_check_ms"`
-				}{r, elapsed})
+					Languages     []string `json:"languages"`
+					RecognitionMS int64    `json:"recognition_check_ms"`
+				}{r, recognitionLanguages(), elapsed})
 			}
 		})
 	}
@@ -98,6 +100,8 @@ func control(args []string) error {
 // Exactly one consumer owns commands. The video reader never waits on
 // recognition, stdin, the user's stdout or a verification timer.
 type controller struct {
+	native     bool
+	sessionID  string
 	display    videoDisplay
 	generation uint64
 	actions    chan linkcore.VideoAction
@@ -107,7 +111,20 @@ type controller struct {
 }
 
 func (c *controller) consume(r linkcore.Response) error {
+	if r.Event == "control_ready" {
+		if !c.native || c.generation != 0 || r.Generation == 0 {
+			return errors.New("invalid_control_session")
+		}
+		c.generation = r.Generation
+		if r.Continuity != nil {
+			c.sessionID = r.SessionID
+		}
+		close(c.ready)
+	}
 	if r.Frame != nil {
+		if c.native {
+			return errors.New("unexpected_display_frame")
+		}
 		w, h, err := c.display.decode(*r.Frame, r.FrameData)
 		if err != nil {
 			return errors.New("video_decode_failed")
@@ -117,6 +134,9 @@ func (c *controller) consume(r linkcore.Response) error {
 		}
 		if c.generation == 0 {
 			c.generation = r.Generation
+			if r.Continuity != nil {
+				c.sessionID = r.SessionID
+			}
 			close(c.ready)
 		}
 	}
@@ -133,9 +153,9 @@ func (c *controller) consume(r linkcore.Response) error {
 func runControl(parent context.Context, o controlOptions, input io.Reader, output io.Writer) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	c := &controller{abort: cancel, ready: make(chan struct{}), actions: make(chan linkcore.VideoAction), receipts: make(chan linkcore.Response, 1)}
+	c := &controller{native: o.native, abort: cancel, ready: make(chan struct{}), actions: make(chan linkcore.VideoAction), receipts: make(chan linkcore.Response, 1)}
 	defer c.display.close()
-	request := linkcore.VideoRequest{Seconds: int(o.duration / time.Second), Interactive: !o.read && !o.watch, Control: !o.read && !o.watch}
+	request := linkcore.VideoRequest{Native: o.native, Seconds: int(o.duration / time.Second), Interactive: !o.read && !o.watch, Control: !o.read && !o.watch}
 	stream := make(chan error, 1)
 	go func() {
 		err := linkcore.CallVideo(ctx, o.profile, request, c.actions, c.consume)

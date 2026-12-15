@@ -180,3 +180,66 @@ func TestControlNativeSelectorAndFreshness(t *testing.T) {
 		t.Fatal("mismatched coordinates")
 	}
 }
+
+func TestControlNativeNoVideo(t *testing.T) {
+	ctx := t.Context()
+	c := controller{native: true, ready: make(chan struct{}), actions: make(chan linkcore.VideoAction, 10), receipts: make(chan linkcore.Response, 10)}
+	if err := c.consume(linkcore.Response{OK: true, Event: "control_ready", Generation: 42, Continuity: &linkcore.Continuity{SessionID: "A"}}); err != nil {
+		t.Fatal(err)
+	}
+	if c.sessionID != "A" || c.generation != 42 {
+		t.Fatal("missing continuity")
+	}
+	select {
+	case <-c.ready:
+	default:
+		t.Fatal("no control ready")
+	}
+	now := time.Now()
+	seen := map[string]bool{}
+	reject := []string{
+		`{"jsonrpc":"2.0","id":1,"method":"frame","params":{"output":"/tmp/frame.png"}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tap","params":{"text":"Hello"}}`,
+	}
+	for _, req := range reject {
+		reply, _ := c.dispatch(ctx, []byte(req), seen)
+		if reply.Error == nil || reply.Error.Code != -32602 {
+			t.Fatal(reply)
+		}
+	}
+	if len(c.actions) != 0 {
+		t.Fatal("sent before admission")
+	}
+	c.receipts <- linkcore.Response{OK: true, Event: "control_reply", Generation: 42, Tree: &linkcore.ControlTree{Received: now, Width: 400, Height: 900, Nodes: []linkcore.ControlNode{{Index: 1, Role: "button", Identifier: "ok", Bounds: [4]float64{.3, .4, .2, .1}}}}}
+	c.receipts <- linkcore.Response{OK: true, Event: "video_gesture", Generation: 42, Swipe: &linkcore.SwipeReceipt{ReleasedAt: &now}}
+	c.receipts <- linkcore.Response{OK: true, Event: "control_reply", Generation: 42, Tree: &linkcore.ControlTree{Received: now.Add(time.Microsecond), Width: 400, Height: 900, Nodes: []linkcore.ControlNode{{Index: 1, Role: "text", Label: "成功"}}}}
+	reply, _ := c.dispatch(ctx, []byte(`{"jsonrpc":"2.0","id":3,"method":"tap","params":{"identifier":"ok","expect":{"label":"成功"}}}`), seen)
+	if reply.Error != nil || reply.Result.(actionResult).Outcome != "done" || len(c.actions) != 3 {
+		t.Fatalf("result %+v err %+v", reply.Result, reply.Error)
+	}
+	if (<-c.actions).Action != "tree" {
+		t.Fatal("missing read")
+	}
+	if a := <-c.actions; a.Action != "tap" || a.Point[0] != .4 || a.Point[1] != .45 {
+		t.Fatal(a)
+	}
+	if (<-c.actions).Action != "tree" || c.display.decoder != nil {
+		t.Fatal("unexpected video decode")
+	}
+}
+
+func TestNativeSessionProtocol(t *testing.T) {
+	var c controller
+	if c.consume(linkcore.Response{OK: true, Event: "control_ready", Generation: 10}) == nil {
+		t.Fatal("unexpected readiness")
+	}
+	c.native = true
+	if c.consume(linkcore.Response{OK: true, Event: "video_access_unit", Generation: 10, Frame: &linkcore.VideoFrame{}}) == nil {
+		t.Fatal("unexpected video")
+	}
+	for _, arguments := range []string{"--native --read", "--native --tree", "--native --watch", "--native --check"} {
+		if _, err := parseControl(strings.Fields("--profile private " + arguments)); err == nil {
+			t.Fatal(arguments)
+		}
+	}
+}

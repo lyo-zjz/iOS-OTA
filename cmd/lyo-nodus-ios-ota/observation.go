@@ -42,7 +42,7 @@ type element struct {
 type observation struct {
 	Source     string    `json:"source"`
 	Generation uint64    `json:"generation"`
-	Frame      uint64    `json:"frame"`
+	Frame      uint64    `json:"frame,omitempty"`
 	Received   time.Time `json:"received_at"`
 	Width      int       `json:"width"`
 	Height     int       `json:"height"`
@@ -134,6 +134,9 @@ func (o *observation) sameScreen(next *observation) bool {
 }
 
 func (c *controller) unchanged(o *observation, target rect) bool {
+	if c.native {
+		return o.Generation == c.generation && o.Source == "accessibility" && fresh(o.Received, time.Now())
+	}
 	s, err := c.display.sample(c.generation)
 	if err != nil {
 		return false

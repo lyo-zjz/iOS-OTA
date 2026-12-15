@@ -99,3 +99,14 @@ func TestAccessibilityInputScope(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestNativeLeaseRequiresControl(t *testing.T) {
+	for _, r := range []VideoRequest{{Native: true, Interactive: true, Seconds: 1}, {Native: true, Control: true, Seconds: 1}, {Native: true, Check: true}} {
+		if validateVideo(&r) == nil {
+			t.Fatalf("unsafe native request: %+v", r)
+		}
+	}
+	if err := validateVideo(&VideoRequest{Native: true, Control: true, Interactive: true, Seconds: 1}); err != nil {
+		t.Fatal(err)
+	}
+}

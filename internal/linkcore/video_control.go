@@ -14,6 +14,7 @@ import (
 )
 
 type VideoRequest struct {
+	Native      bool `json:"native,omitempty"`
 	Control     bool `json:"control,omitempty"`
 	Check       bool `json:"check,omitempty"`
 	Interactive bool `json:"interactive,omitempty"`
@@ -21,7 +22,7 @@ type VideoRequest struct {
 }
 
 func validateVideo(r *VideoRequest) error {
-	if r == nil || r.Control && !r.Interactive || r.Check && (r.Interactive || r.Seconds != 0) ||
+	if r == nil || r.Native && !r.Control || r.Control && !r.Interactive || r.Check && (r.Interactive || r.Seconds != 0) ||
 		!r.Check && (r.Seconds < 1 || r.Seconds > 1800) {
 		return coded("video_request_invalid", "use a service check or a duration of 1 to 1800 seconds", nil)
 	}
@@ -100,7 +101,8 @@ func (d *Daemon) serveVideo(parent context.Context, c net.Conn, in io.Reader, r 
 		if resp.Event == "video_gesture" || resp.Event == "control_reply" {
 			busy.Store(false)
 		}
-		if resp.Frame != nil {
+		if !ready.Load() && (resp.Frame != nil || resp.Event == "control_ready") {
+			resp.Continuity = d.Snapshot().Continuity
 			ready.Store(true)
 		}
 		if err := writeOneResponse(c, resp); err != nil {
@@ -167,7 +169,7 @@ func (d *Daemon) serveVideo(parent context.Context, c net.Conn, in io.Reader, r 
 	if err != nil {
 		result = errorResponse(err)
 	}
-	if !r.Check {
+	if !r.Check && !r.Native {
 		result.Video = &stats
 	}
 	_ = send(result)

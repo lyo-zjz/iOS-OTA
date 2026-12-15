@@ -103,7 +103,7 @@ func strictObject(raw []byte, target any) bool {
 }
 
 func (c *controller) serve(ctx context.Context, in io.Reader, out *json.Encoder) error {
-	ready := map[string]any{"jsonrpc": "2.0", "method": "ready", "params": map[string]any{"generation": c.generation}}
+	ready := map[string]any{"jsonrpc": "2.0", "method": "ready", "params": map[string]any{"generation": c.generation, "session_id": c.sessionID, "native": c.native}}
 	if err := out.Encode(ready); err != nil {
 		return err
 	}
@@ -215,7 +215,7 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 		if r.Method == "stop" {
 			return true, nil
 		}
-		if r.Method == "tree" {
+		if c.native || r.Method == "tree" {
 			return c.nativeRead(ctx, time.Time{})
 		}
 		return c.observe(ctx, time.Time{})
@@ -241,6 +241,9 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 		o.Items = o.find(p.selector)
 		return o, nil
 	case "frame":
+		if c.native {
+			return nil, errParams
+		}
 		var p struct {
 			Output string `json:"output"`
 		}
@@ -344,7 +347,7 @@ func (c *controller) perform(ctx context.Context, r rpcRequest) (any, error) {
 			return nil, errStale
 		}
 		a.Point = item.Bounds.center()
-	} else if check.Expect == nil {
+	} else if check.Expect == nil && !c.native {
 		current, err := c.display.sample(c.generation)
 		if err != nil {
 			return nil, err

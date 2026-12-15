@@ -13,6 +13,9 @@ func (c *controller) query(ctx context.Context, q selector, after time.Time) (*o
 	if q.native() {
 		return c.nativeRead(ctx, after)
 	}
+	if c.native {
+		return nil, errParams
+	}
 	return c.observe(ctx, after)
 }
 
@@ -45,11 +48,15 @@ func (c *controller) exchange(ctx context.Context, action linkcore.VideoAction) 
 }
 
 func (c *controller) nativeRead(ctx context.Context, after time.Time) (*observation, error) {
-	before, err := c.display.sample(c.generation)
-	if err != nil {
-		return nil, err
+	var before *imageSample
+	if !c.native {
+		var err error
+		before, err = c.display.sample(c.generation)
+		if err != nil {
+			return nil, err
+		}
+		before.release()
 	}
-	before.release()
 	reply, err := c.exchange(ctx, linkcore.VideoAction{Action: "tree"})
 	if err != nil {
 		return nil, err
@@ -57,6 +64,12 @@ func (c *controller) nativeRead(ctx context.Context, after time.Time) (*observat
 	tree := reply.Tree
 	if tree == nil || !tree.Received.After(after) {
 		return nil, errStale
+	}
+	if c.native {
+		if !fresh(tree.Received, time.Now()) {
+			return nil, errStale
+		}
+		return nativeItems(tree, observation{Width: int(tree.Width), Height: int(tree.Height), Generation: c.generation}), nil
 	}
 	current, err := c.display.sample(c.generation)
 	if err != nil {
@@ -74,7 +87,10 @@ func readTree(tree *linkcore.ControlTree, first, current *observation) (*observa
 	if !first.sameScreen(current) || tree.Received.Before(first.Received) || !fresh(tree.Received, time.Now()) {
 		return nil, errStale
 	}
-	result := *current
+	return nativeItems(tree, *current), nil
+}
+
+func nativeItems(tree *linkcore.ControlTree, result observation) *observation {
 	result.Source = "accessibility"
 	result.Received = tree.Received
 	result.Items = make([]element, 0, len(tree.Nodes))
@@ -83,5 +99,5 @@ func readTree(tree *linkcore.ControlTree, first, current *observation) (*observa
 			Bounds: rect(n.Bounds), Role: n.Role, Identifier: n.Identifier, Text: n.Label, Disabled: n.Disabled,
 			Selected: n.Selected, Focused: n.Focused, Secure: n.Secure})
 	}
-	return &result, nil
+	return &result
 }

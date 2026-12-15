@@ -2,6 +2,7 @@ package main
 
 /*
 #cgo LDFLAGS: -framework Vision -framework CoreText
+#include <stdlib.h>
 #include "video.h"
 */
 import "C"
@@ -54,6 +55,12 @@ func (s *imageSample) recognize() error {
 		return errVision
 	}
 	return nil
+}
+
+func recognitionLanguages() []string {
+	names := C.control_languages()
+	defer C.free(unsafe.Pointer(names))
+	return strings.Split(C.GoString(names), ",")
 }
 
 func checkVision() error {
