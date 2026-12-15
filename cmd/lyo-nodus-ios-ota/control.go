@@ -15,11 +15,11 @@ import (
 )
 
 type controlOptions struct {
-	keyboard, web, vnc, prepare, audio bool
-	clipboard                          bool
-	profile                            string
-	duration                           time.Duration
-	check, read, watch, tree, native   bool
+	keyboard, web, vnc, prepare, audio     bool
+	clipboard                              bool
+	profile                                string
+	duration                               time.Duration
+	check, read, watch, tree, native, live bool
 }
 
 func parseControl(args []string) (controlOptions, error) {
@@ -38,6 +38,7 @@ func parseControl(args []string) (controlOptions, error) {
 	f.BoolVar(&o.tree, "tree", false, "inspect accessibility without starting screen sharing")
 	f.BoolVar(&o.read, "read", false, "read the screen once using Vision on the Mac")
 	f.BoolVar(&o.watch, "watch", false, "report changes to on-screen text until the session ends")
+	f.BoolVar(&o.live, "live", false, "observe screen changes while accepting interactive commands")
 	if err := f.Parse(args); err != nil {
 		return o, err
 	}
@@ -51,7 +52,7 @@ func parseControl(args []string) (controlOptions, error) {
 		return o, err
 	}
 	modes := 0
-	for _, m := range []bool{o.check, o.watch, o.read, o.tree, o.native, o.web, o.vnc} {
+	for _, m := range []bool{o.check, o.watch, o.read, o.tree, o.native, o.web, o.vnc, o.live} {
 		if m {
 			modes++
 		}
@@ -79,12 +80,19 @@ func control(args []string) error {
 	if o.prepare {
 		elapsed, err := prepareVision()
 		if err == nil {
-			emit(map[string]any{"ok": true, "recognition_check_ms": elapsed})
+			emit(map[string]any{"ok": true, "recognition_check_ms": elapsed, "live_languages": recognitionLanguages(true)})
 		}
 		return err
 	}
 	if _, err = linkcore.LoadConfig(o.profile); err != nil {
 		return err
+	}
+	// Apple can compile the model on the first request in this process.
+	// Complete that work before requesting a single pixel from the device.
+	if o.live {
+		if _, err := prepareVision(); err != nil {
+			return err
+		}
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -105,8 +113,9 @@ func control(args []string) error {
 				emit(struct {
 					linkcore.Response
 					Languages     []string `json:"languages"`
+					LiveLanguages []string `json:"live_languages"`
 					RecognitionMS int64    `json:"recognition_check_ms"`
-				}{r, recognitionLanguages(), elapsed})
+				}{r, recognitionLanguages(false), recognitionLanguages(true), elapsed})
 			}
 		})
 	}
@@ -128,6 +137,8 @@ func control(args []string) error {
 // Exactly one consumer owns commands. The video reader never waits on
 // recognition, stdin, the user's stdout or a verification timer.
 type controller struct {
+	live       *liveFeed
+	keyboard   bool
 	audio      *systemAudio
 	clipboard  bool
 	native     bool
@@ -196,7 +207,11 @@ func (c *controller) consume(r linkcore.Response) error {
 func runControl(parent context.Context, o controlOptions, input io.Reader, output io.Writer) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	c := &controller{clipboard: o.clipboard, native: o.native, abort: cancel, ready: make(chan struct{}), actions: make(chan linkcore.VideoAction), receipts: make(chan linkcore.Response, 1)}
+	c := &controller{
+		keyboard: o.keyboard, clipboard: o.clipboard, native: o.native,
+		abort: cancel, ready: make(chan struct{}),
+		actions: make(chan linkcore.VideoAction), receipts: make(chan linkcore.Response, 1),
+	}
 	defer c.display.close()
 	if o.audio {
 		c.audio = openAudio(ctx, cancel)
@@ -212,6 +227,9 @@ func runControl(parent context.Context, o controlOptions, input io.Reader, outpu
 	var err error
 	select {
 	case <-c.ready:
+		if o.live || o.watch {
+			c.startLive(ctx, o.watch)
+		}
 		switch {
 		case o.read:
 			var screen *observation
@@ -235,6 +253,9 @@ func runControl(parent context.Context, o controlOptions, input io.Reader, outpu
 	}
 	cancel()
 	streamErr := <-stream
+	if c.live != nil {
+		<-c.live.stopped
+	}
 	if o.audio {
 		<-c.audio.done
 		if e := out.Encode(map[string]any{"jsonrpc": "2.0", "method": "audio", "params": c.audio.stats}); e != nil {
@@ -252,42 +273,26 @@ func runControl(parent context.Context, o controlOptions, input io.Reader, outpu
 
 func (c *controller) watch(ctx context.Context, out *json.Encoder) error {
 	var previous *observation
-	var checked time.Time
-	for ctx.Err() == nil {
-		start := time.Now()
-		sample, err := c.display.sample(c.generation)
-		if err != nil {
-			return err
-		}
-		// Skip repeated pictures. Brief periodic checks recover small changes
-		// that a coarse grid cannot see, without queueing the skipped pictures.
-		if previous == nil || !previous.sameScreen(&sample.screen) || time.Since(checked) >= 2*time.Second {
-			err = sample.recognize()
-			checked = time.Now()
-			sample.release()
-			if err != nil {
-				return err
-			}
-			if ctx.Err() != nil {
-				return nil
-			}
-			if !sample.screen.fresh() {
-				continue
-			}
-			if !sameText(previous, &sample.screen) {
-				if err := out.Encode(&sample.screen); err != nil {
-					return err
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case event := <-c.live.updates:
+			switch event.Phase {
+			case "stale":
+				return errStale
+			case "unavailable":
+				return errVision
+			case "settled":
+				if !sameText(previous, event.observation) {
+					if err := out.Encode(event.observation); err != nil {
+						return err
+					}
+					previous = event.observation
 				}
 			}
-			previous = &sample.screen
-		} else {
-			sample.release()
-		}
-		if !delay(ctx, max(80*time.Millisecond, 350*time.Millisecond-time.Since(start))) {
-			return nil
 		}
 	}
-	return nil
 }
 
 func sameText(a, b *observation) bool {

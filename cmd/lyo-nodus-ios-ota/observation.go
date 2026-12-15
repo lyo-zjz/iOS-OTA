@@ -40,6 +40,7 @@ type element struct {
 }
 
 type observation struct {
+	Revision   uint64    `json:"revision,omitempty"`
 	Confirmed  time.Time `json:"confirmed_at,omitzero"`
 	Source     string    `json:"source"`
 	Generation uint64    `json:"generation"`
@@ -152,9 +153,11 @@ func (c *controller) unchanged(o *observation, target rect) bool {
 		(target == rect{} || !o.grid.changed(&s.screen.grid, target))
 }
 
-// The command loop and watch read the same latest decoded image. Vision never
-// runs on the RTP reader and the active pass owns exactly one retained buffer.
+// In live mode all visual requests share the worker's current recognition.
 func (c *controller) observe(ctx context.Context, after time.Time) (*observation, error) {
+	if c.live != nil {
+		return c.live.read(after)
+	}
 	for {
 		if ctx.Err() != nil {
 			return nil, errTimeout

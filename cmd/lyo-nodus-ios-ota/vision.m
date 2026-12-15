@@ -20,38 +20,79 @@ int control_grid(void *buffer, uint8_t *out, int width, int height) {
     return status == kvImageNoError;
 }
 
-static NSArray<NSString *> *supportedLanguages(void) {
-    static NSArray<NSString *> *languages;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        VNRecognizeTextRequest *request = [[[VNRecognizeTextRequest alloc] init] autorelease];
-        request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
+// Live recognition requires a stable model for an entire display lease.
+// macOS 27 can compile new script models during an automatic revision 3
+// request, blocking observations for many seconds. Check support explicitly.
+static VNRecognizeTextRequest *textRequest(BOOL live) {
+    VNRecognizeTextRequest *request = [[[VNRecognizeTextRequest alloc] init] autorelease];
+    request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
+    if (live) {
+        const NSUInteger liveRevision = 2;
+        if (![VNRecognizeTextRequest.supportedRevisions containsIndex:liveRevision]) return nil;
+        request.revision = liveRevision;
+    } else {
+        request.automaticallyDetectsLanguage = YES;
+    }
+    request.usesLanguageCorrection = NO;
+    return request;
+}
+
+static NSArray<NSString *> *supportedLanguages(BOOL live) {
+    static NSArray<NSString *> *languages[2];
+    static dispatch_once_t once[2];
+    dispatch_once(&once[live], ^{
+        VNRecognizeTextRequest *request = textRequest(live);
         NSArray *available = [request supportedRecognitionLanguagesAndReturnError:NULL];
         NSMutableOrderedSet *order = [NSMutableOrderedSet orderedSet];
         for (NSString *lang in @[@"zh-Hans", @"zh-Hant", @"en-US"]) {
             if ([available containsObject:lang]) [order addObject:lang];
         }
-        [order addObjectsFromArray:available];
-        languages = [order.array copy];
+        if (available) [order addObjectsFromArray:available];
+        languages[live] = [order.array copy];
     });
-    return languages;
+    return languages[live];
 }
 
-char *control_languages(void) {
+char *control_languages(int mode) {
     @autoreleasepool {
-        return strdup([supportedLanguages() componentsJoinedByString:@","].UTF8String);
+        return strdup([supportedLanguages(mode != ControlRead) componentsJoinedByString:@","].UTF8String);
     }
 }
 
-void *control_text(void *buffer, const uint8_t *png, size_t count, const uint8_t **bytes, size_t *length) {
+// Use the decoder's luminance plane for transient scrolling text. Vision's
+// normalized coordinates remain relative to the full portrait picture.
+static CGImageRef scrollImage(CVPixelBufferRef image) {
+    size_t w = MIN(768, CVPixelBufferGetWidth(image));
+    if (!w) return NULL;
+    size_t h = CVPixelBufferGetHeight(image) * w / CVPixelBufferGetWidth(image);
+    NSMutableData *gray = [NSMutableData dataWithLength:w*h];
+    if (!gray || !control_grid(image, gray.mutableBytes, (int)w, (int)h)) return NULL;
+    CGDataProviderRef source = CGDataProviderCreateWithCFData((CFDataRef)gray);
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceGray();
+    CGImageRef result = CGImageCreate(w, h, 8, 8, w, space, (CGBitmapInfo)kCGImageAlphaNone,
+                                     source, NULL, false, kCGRenderingIntentDefault);
+    CGColorSpaceRelease(space);
+    CGDataProviderRelease(source);
+    return result;
+}
+
+void *control_text(void *buffer, const uint8_t *png, size_t count, double top, double bottom, int mode,
+                   const uint8_t **bytes, size_t *length) {
     @autoreleasepool {
-        VNRecognizeTextRequest *request = [[[VNRecognizeTextRequest alloc] init] autorelease];
-        request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
-        request.recognitionLanguages = supportedLanguages();
-        request.automaticallyDetectsLanguage = YES;
-        request.usesLanguageCorrection = NO;
+        BOOL live = mode != ControlRead;
+        VNRecognizeTextRequest *request = textRequest(live);
+        if (!request || !supportedLanguages(live).count) return NULL;
+        request.recognitionLanguages = supportedLanguages(live);
+        // Vision takes a bottom-left origin. Live revision 2 reports boxes
+        // relative to this band, including for the reduced luma image.
+        request.regionOfInterest = CGRectMake(0, 1 - bottom, 1, bottom - top);
         VNImageRequestHandler *handler;
-        if (buffer) {
+        if (mode == ControlPreview) {
+            CGImageRef image = scrollImage(buffer);
+            if (!image) return NULL;
+            handler = [[[VNImageRequestHandler alloc] initWithCGImage:image options:@{}] autorelease];
+            CGImageRelease(image);
+        } else if (buffer) {
             handler = [[[VNImageRequestHandler alloc] initWithCVPixelBuffer:(CVPixelBufferRef)buffer options:@{}] autorelease];
         } else {
             if (!png || !count) return NULL;
@@ -65,8 +106,10 @@ void *control_text(void *buffer, const uint8_t *png, size_t count, const uint8_t
             if (!candidate.string.length || candidate.string.length > 2048) continue;
             CGRect box = CGRectIntersection(observation.boundingBox, CGRectMake(0,0,1,1));
             if (CGRectIsEmpty(box)) continue;
+            double y = top + (1 - CGRectGetMaxY(box)) * (bottom - top);
+            double h = box.size.height * (bottom - top);
             [lines addObject:@{@"text": candidate.string, @"confidence": @(candidate.confidence),
-                @"bounds": @[@(box.origin.x), @(1-CGRectGetMaxY(box)), @(box.size.width), @(box.size.height)]}];
+                @"bounds": @[@(box.origin.x), @(y), @(box.size.width), @(h)]}];
             if (lines.count >= 512) break;
         }
         NSData *data = [NSJSONSerialization dataWithJSONObject:lines options:0 error:NULL];
@@ -81,15 +124,17 @@ void *control_text(void *buffer, const uint8_t *png, size_t count, const uint8_t
 void *control_test_image(void) {
     @autoreleasepool {
         CVPixelBufferRef buffer = NULL;
-        if (CVPixelBufferCreate(NULL, 768, 384, kCVPixelFormatType_32BGRA, NULL, &buffer)) return NULL;
+        if (CVPixelBufferCreate(NULL, 864, 1536, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, NULL, &buffer)) return NULL;
         if (CVPixelBufferLockBaseAddress(buffer, 0)) { CVBufferRelease(buffer); return NULL; }
-        CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
-        CGContextRef ctx = CGBitmapContextCreate(CVPixelBufferGetBaseAddress(buffer), 768, 384, 8,
-            CVPixelBufferGetBytesPerRow(buffer), rgb, kCGBitmapByteOrder32Little|kCGImageAlphaPremultipliedFirst);
-        CGColorSpaceRelease(rgb);
+        memset(CVPixelBufferGetBaseAddressOfPlane(buffer, 1), 128,
+               CVPixelBufferGetBytesPerRowOfPlane(buffer, 1) * CVPixelBufferGetHeightOfPlane(buffer, 1));
+        CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
+        CGContextRef ctx = CGBitmapContextCreate(CVPixelBufferGetBaseAddressOfPlane(buffer, 0), 864, 1536, 8,
+            CVPixelBufferGetBytesPerRowOfPlane(buffer, 0), gray, (CGBitmapInfo)kCGImageAlphaNone);
+        CGColorSpaceRelease(gray);
         if (ctx) {
-            CGContextSetRGBFillColor(ctx, 1, 1, 1, 1);
-            CGContextFillRect(ctx, CGRectMake(0,0,768,384));
+            CGContextSetGrayFillColor(ctx, 235.0/255, 1);
+            CGContextFillRect(ctx, CGRectMake(0,0,864,1536));
             CTFontRef font = CTFontCreateWithName(CFSTR("PingFangSC-Medium"), 64, NULL);
             CGFloat y = 235;
             for (NSString *text in @[@"Screen Control", @"实时识别"]) {

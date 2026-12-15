@@ -90,6 +90,16 @@ func (v *videoDisplay) portrait() bool {
 	return v.decoder != nil && v.width > 0 && v.width < v.height && (fresh(v.last.ReceivedAt, time.Now()) || fresh(v.confirmed, time.Now()))
 }
 
+func (v *videoDisplay) decoderStats() (string, uint64, *bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	var hardware *bool
+	if state := C.video_hardware_decoder(v.decoder); state >= 0 {
+		hardware = new(state == 1)
+	}
+	return v.last.Codec, v.last.Sequence, hardware
+}
+
 func (v *videoDisplay) snapshot(path string) (linkcore.VideoFrame, int, error) {
 	v.mu.Lock()
 	frame := v.last

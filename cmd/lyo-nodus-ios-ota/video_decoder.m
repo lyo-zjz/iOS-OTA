@@ -9,6 +9,7 @@ struct VideoDecoder {
     VTDecompressionSessionRef session;
     CVImageBufferRef image;
     OSStatus status;
+    int hardware;
 };
 
 static void received(void *context, void *ref, OSStatus status, VTDecodeInfoFlags flags,
@@ -60,10 +61,25 @@ static OSStatus configureDecoder(VideoDecoder *d, bool hevc,
         (id)kCVPixelBufferIOSurfacePropertiesKey: @{},
         (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
     };
-    status = VTDecompressionSessionCreate(NULL, format, NULL, (CFDictionaryRef)attributes,
+    NSDictionary *spec = @{ (id)kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder: @YES };
+    status = VTDecompressionSessionCreate(NULL, format, (CFDictionaryRef)spec, (CFDictionaryRef)attributes,
                                           &output, &d->session);
-    if (!status) VTSessionSetProperty(d->session, kVTDecompressionPropertyKey_RealTime, kCFBooleanTrue);
+    if (!status) {
+        VTSessionSetProperty(d->session, kVTDecompressionPropertyKey_RealTime, kCFBooleanTrue);
+        d->hardware = -1;
+        CFTypeRef actual = NULL;
+        VTSessionCopyProperty(d->session, kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder,
+                              NULL, &actual);
+        if (actual) {
+            if (CFGetTypeID(actual) == CFBooleanGetTypeID()) d->hardware = CFBooleanGetValue(actual);
+            CFRelease(actual);
+        }
+    }
     return status;
+}
+
+int video_hardware_decoder(VideoDecoder *d) {
+    return d && d->session ? d->hardware : -1;
 }
 
 // The Go buffer is borrowed only during this synchronous decode. No

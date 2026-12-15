@@ -103,7 +103,11 @@ func strictObject(raw []byte, target any) bool {
 }
 
 func (c *controller) serve(ctx context.Context, in io.Reader, out *json.Encoder) error {
-	ready := map[string]any{"jsonrpc": "2.0", "method": "ready", "params": map[string]any{"generation": c.generation, "session_id": c.sessionID, "native": c.native}}
+	var updates <-chan screenUpdate
+	if c.live != nil {
+		updates = c.live.updates
+	}
+	ready := map[string]any{"jsonrpc": "2.0", "method": "ready", "params": map[string]any{"generation": c.generation, "session_id": c.sessionID, "native": c.native, "live": c.live != nil}}
 	if err := out.Encode(ready); err != nil {
 		return err
 	}
@@ -129,14 +133,19 @@ func (c *controller) serve(ctx context.Context, in io.Reader, out *json.Encoder)
 		readErr <- scan.Err()
 	}()
 	seen := map[string]bool{}
-	for count := 0; count < 4096; count++ {
+	for count := 0; count < 4096; {
 		select {
 		case <-ctx.Done():
 			return nil
+		case event := <-updates:
+			if err := out.Encode(map[string]any{"jsonrpc": "2.0", "method": "screen", "params": event}); err != nil {
+				return err
+			}
 		case line, ok := <-lines:
 			if !ok {
 				return <-readErr
 			}
+			count++
 			reply, end := c.dispatch(ctx, line, seen)
 			if err := out.Encode(reply); err != nil {
 				return err
@@ -208,6 +217,11 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 		return nil, errStale
 	}
 	switch r.Method {
+	case "stats":
+		if c.live == nil || !strictObject(r.Params, &struct{}{}) {
+			return nil, errParams
+		}
+		return c.live.stats(), nil
 	case "stop", "read", "tree":
 		var options struct {
 			Source string `json:"source,omitempty"`
@@ -262,21 +276,30 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 		}
 		return map[string]any{"frame": f, "image_bytes": n}, nil
 	case "key", "button", "type", "clipboard.read", "clipboard.write":
+		if c.live != nil && !c.keyboard && (r.Method == "key" || r.Method == "type") {
+			return nil, errors.New("keyboard_disabled")
+		}
 		return c.input(ctx, r)
 	case "launch":
 		return c.launch(ctx, r.Params)
 	case "touch.down", "touch.move", "touch.up":
 		var p struct {
-			Point []float64 `json:"point"`
+			Point    []float64 `json:"point"`
+			Revision *uint64   `json:"revision,omitempty"`
 		}
-		if !strictObject(r.Params, &p) {
+		if !strictObject(r.Params, &p) || r.Method != "touch.down" && p.Revision != nil {
 			return nil, errParams
 		}
 		a := linkcore.VideoAction{Action: r.Method, Point: p.Point}
 		if a.Validate() != nil {
 			return nil, errParams
 		}
-		if !c.native && a.Action == "touch.down" {
+		if a.Action == "touch.down" {
+			if err := c.checkRevision(p.Revision); err != nil {
+				return nil, err
+			}
+		}
+		if !c.native && c.live == nil && a.Action == "touch.down" {
 			sample, err := c.display.sample(c.generation)
 			if err != nil {
 				return nil, err
@@ -310,14 +333,35 @@ type actionCheck struct {
 	waitOptions
 }
 
+// Live clients must name the settled screen they were looking at. Check once
+// more after potentially slow accessibility reads, right before dispatch.
+func (c *controller) checkRevision(revision *uint64) error {
+	if c.live == nil {
+		if revision != nil {
+			return errParams
+		}
+		return nil
+	}
+	if revision == nil || *revision == 0 {
+		return errors.New("revision_required")
+	}
+	current, err := c.live.read(time.Time{})
+	if err != nil || current.Revision != *revision {
+		return errStale
+	}
+	return nil
+}
+
 func (c *controller) perform(ctx context.Context, r rpcRequest) (any, error) {
 	var check actionCheck
 	var target selector
+	var revision *uint64
 	a := linkcore.VideoAction{Action: r.Method}
 	if r.Method == "tap" {
 		var p struct {
 			selector
-			Point []float64 `json:"point,omitempty"`
+			Point    []float64 `json:"point,omitempty"`
+			Revision *uint64   `json:"revision,omitempty"`
 			actionCheck
 		}
 		if !strictObject(r.Params, &p) || (p.selector != selector{}) == (p.Point != nil) ||
@@ -325,6 +369,7 @@ func (c *controller) perform(ctx context.Context, r rpcRequest) (any, error) {
 			return nil, errParams
 		}
 		a.Point = p.Point
+		revision = p.Revision
 		check = p.actionCheck
 		target = p.selector
 	} else {
@@ -332,12 +377,14 @@ func (c *controller) perform(ctx context.Context, r rpcRequest) (any, error) {
 			From     []float64 `json:"from"`
 			To       []float64 `json:"to"`
 			Duration int       `json:"duration_ms"`
+			Revision *uint64   `json:"revision,omitempty"`
 			actionCheck
 		}
 		if !strictObject(r.Params, &p) {
 			return nil, errParams
 		}
 		a.From, a.To, a.DurationMS = p.From, p.To, p.Duration
+		revision = p.Revision
 		check = p.actionCheck
 	}
 	if !target.valid() && a.Validate() != nil {
@@ -381,7 +428,7 @@ func (c *controller) perform(ctx context.Context, r rpcRequest) (any, error) {
 			return nil, errStale
 		}
 		a.Point = item.Bounds.center()
-	} else if check.Expect == nil && !c.native {
+	} else if check.Expect == nil && !c.native && c.live == nil {
 		current, err := c.display.sample(c.generation)
 		if err != nil {
 			return nil, err
@@ -390,6 +437,9 @@ func (c *controller) perform(ctx context.Context, r rpcRequest) (any, error) {
 	}
 	if a.Validate() != nil {
 		return nil, errParams
+	}
+	if err := c.checkRevision(revision); err != nil {
+		return nil, err
 	}
 	return c.send(ctx, a, check.Expect, timeout)
 }

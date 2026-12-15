@@ -10,7 +10,8 @@ In one physical-device demo an agent installed Instagram from the App Store over
 
 ## What the bridge provides
 
-[Control](docs/control.md) runs on your Mac. Interact with a [live browser
+[Control](docs/control.md) runs on your Mac. Receive [live screen changes](docs/control.md#live-observation)
+while controlling the phone over a single agent connection. Interact with a [live browser
 view](docs/control.md#local-browser), inspect accessible controls without
 video, or use Vision to read the screen and verify actions. Compare session
 IDs across network changes to distinguish a surviving connection from a new one.
@@ -101,6 +102,7 @@ Run these against an active bridge. Substitute your own signed build, bundle ID 
 "$OTA" screenshot --profile "$profile" --output "$PWD/screen.png"
 "$OTA" control --profile "$profile" --check
 # Open one of these interfaces at a time. Stop a viewer before the next command.
+"$OTA" control --profile "$profile" --live
 "$OTA" control --profile "$profile" --web
 "$OTA" control --profile "$profile" --native
 "$OTA" video --profile "$profile" --check
@@ -122,7 +124,7 @@ a diagnostic sampler just to open an app.
 
 ## 中文
 
-[Control](docs/control.md) 在 Mac 上运行命令，可在[本机浏览器](docs/control.md#local-browser)操作手机、直接读取控件，或用 Vision 识别画面并核对操作结果。
+[Control](docs/control.md) 在 Mac 上运行命令。[`--live`](docs/control.md#live-observation) 在同一会话中持续识别画面变化并接收操作，直接使用已解码的视频流。也可在[本机浏览器](docs/control.md#local-browser)操作手机、直接读取控件，或用 Vision 识别画面并核对操作结果。
 跨网时可比较前后两次的会话 ID，确认手机继续使用原来的连接。
 
 [Video](docs/remote-capture.md#video) 按需接收 iPhone 的原生画面流。使用 `--preview` 在 Mac 上查看和操作，使用 `--control` 在终端读取当前帧和发送手势。使用麦克风或相机前请先结束画面共享。
@@ -133,4 +135,4 @@ iOS 27 可以使用 [Swipe](docs/remote-capture.md#swipe) 在当前配对隧道�
 
 两个演示分别展示了通过 App Store 用蜂窝网络安装 Instagram，以及从控制中心打开计算器求圆锥体积。逐步交互使用单独签名的测试 runner 和 Mac 端控制器。首次建立隧道需要 iPhone 连上 Wi-Fi，连接建立后可以切换到蜂窝网络。[查看真机演示](https://lyo-zjz.github.io/projects/ios-ota/)。
 
-<!-- Documentation revision: 1.9.0 -->
+<!-- Documentation revision: 1.10.0 -->

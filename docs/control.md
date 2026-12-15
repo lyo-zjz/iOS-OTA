@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.12.0 · 2026-12-15
+Revision 2.13.0 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -57,6 +57,7 @@ a bounded interactive session. Select a duration from 1 through 1800 seconds.
 ~~~sh
 "$OTA" control --profile "$profile" --read
 "$OTA" control --profile "$profile" --watch --duration 30s
+"$OTA" control --profile "$profile" --live --duration 5m
 "$OTA" control --profile "$profile" --duration 5m
 ~~~
 
@@ -91,23 +92,116 @@ response or resume it on a new generation. End capture on stop, closure,
 duration expiry or session loss. Release held input before closing the inner
 services. Stop screen sharing before opening the microphone or camera.
 
+## Live observation
+
+Use `--live` to receive JSON-RPC `screen` notifications while the same process
+accepts commands. Keep standard input open. The phone's on-screen keyboard
+remains available by default. This mode does not attach a keyboard, choose
+an app or act on a match on its own. Keep output private. Recognized text
+may contain personal information.
+
+Before opening the stream, the live client exercises full
+and scrolling recognition on a local bilingual video buffer. The first
+run after a new installation or cache
+eviction can take time to compile Apple's recognition model. That time
+does not consume the device lease or capture duration.
+
+After `ready`, use the newest notification. Each `settled` state includes
+recognized items and a positive `revision`. Coordinates use the full portrait
+screen, including results recognized within a smaller area. Only a
+`settled` notification supplies a revision for input. Revisions are local
+to one session. Inspect `params.phase` on each `screen` notification.
+
+| Phase | Meaning |
+| --- | --- |
+| `moving` | The previous revision is invalid. `region` covers the changed rows. An optional `shift_y` estimates content displacement between samples in screen heights, positive downward. |
+| `partial` | `items` covers only the entering `region` during a scroll. These observations can help the caller decide when to lift a contact. |
+| `settled` | A current reading replaces the last screen state. |
+| `stale` | No sufficiently recent picture or sender confirmation is available. |
+| `unavailable` | Recognition failed. Wait for a new settled reading. |
+
+Use the revision from a settled notification or a fresh `read` when issuing
+a live `tap`, `swipe` or `touch.down`. For example, if the current revision is
+17 and a single visible item is labeled Settings, a client can issue
+
+~~~json
+{"jsonrpc":"2.0","id":1,"method":"tap","params":{"revision":17,"text":"Settings"}}
+~~~
+
+If the screen changed, inspect the new state before choosing another action.
+Never replay the old input. A `touch.move` or `touch.up` continues the current
+contact. Use `stats` for decoder and recognition counters without screen text.
+The result includes the CLI's cumulative user and system CPU time in
+`cpu_us`, CPU time since the first decoded picture in `stream_cpu_us`,
+peak resident memory in `peak_rss_bytes` and the actual VideoToolbox
+selection in `hardware_decode` (`null` when unavailable). These counters do
+not measure the phone, the bridge or separate system processes.
+Send `stop` to end the operation. The client chooses every action.
+
+Live recognition uses Vision's accurate revision 2 for predictable model
+startup on macOS 27. Apple has deprecated this revision. Control requires
+the system to advertise it and pass the local test before opening a live session. On the
+tested M4 it supports Simplified Chinese, Traditional Chinese, English,
+French, Italian, German, Spanish and Brazilian Portuguese. The on-demand
+reader and read-only watch retain automatic language detection. Live mode never retries
+an unreadable screen in a different language model.
+
+Control processes the video in memory. It samples new pictures up to 20
+times per second and limits recognition to one request at a time with at
+most four starts per second. During vertical movement it sizes a partial
+read to the newly exposed rows and spaces reads by the CPU time used by
+the whole client. Preview recognition uses a smaller luminance image and
+the same language settings as full-resolution, settled text. Motion detection continues
+while recognition is delayed.
+Settled reads take priority. The client's actual CPU usage can vary.
+Control skips unchanged images, recognizes local
+changes in padded bands and reads the whole screen after a transition.
+Only the newest state is pending for delivery. The read-only `--watch`
+shares the change detector, skips scrolling previews and prints settled
+full-screen changes without enabling input. Neither mode starts a
+background capture service.
+
+Live mode requires `--keyboard` for `key` or `type`. A normal tap on a phone
+keyboard stays a touch. Clipboard access still requires `--clipboard`.
+
+### Local video check
+
+Build with `./scripts/build.sh`, then run the following in a shell from
+the checkout on an Apple silicon Mac. The optional integration test uses
+Control Fixture to generate a synthetic portrait list with Chinese and
+English labels, a row edit and a scroll. The 30 FPS scene includes three
+seconds of movement and the 60 FPS scene includes twelve. It streams HEVC
+into the built CLI through a private test socket. It checks English and
+Chinese labels visible only during the long scroll, then verifies
+rejection of an obsolete selection and a
+single receipt for the current selection against that same test socket.
+It needs no device, real profile or pairing. The process measurements
+exclude the generator and the phone transport.
+
+~~~sh
+source .build/build-env.sh
+GOWORK="$workspace_file" GOCACHE="$cache_directory/go-build" GOMODCACHE="$cache_directory/go-mod" \
+  LYO_NODUS_IOS_OTA_TEST_VIDEO=1 "$go_binary" test -v -count=1 -run '^TestLiveVideo$' ./cmd/lyo-nodus-ios-ota
+~~~
+
 ## Visual operations
 
 Use exact visible text with surrounding whitespace removed. Matching ignores
 case and repeated spaces. Coordinates are normalized from the top left. A
 reading contains the generation, frame number, reception time, dimensions
-and items with labels, confidence and bounds. Vision automatically detects language among the languages supported
-by the current Mac. Control lists those languages during a check.
+and items with labels, confidence and bounds. Control lists the on-demand
+and live language sets separately during a check.
 Developer identifiers and normalized points do not depend on locale. Recognition uses the latest frame and never queues
 a video backlog. Watch emits changes and does not write images.
 
 | Method | Parameters |
 | --- | --- |
-| `read` | No arguments. Read a fresh frame. |
+| `read` | No arguments. Live mode rechecks the last settled result against current pixels. During a change it returns `stale_screen`. |
 | `find` | `text` returns all matching observations, including duplicates. |
 | `wait` | `text` and optional `timeout_ms` wait for a unique match. |
-| `tap` | One `text` or one `point` such as `[0.5,0.4]`. |
-| `swipe` | `from`, `to` and `duration_ms` use the same bounds as Swipe. |
+| `tap` | One `text` or one `point` such as `[0.5,0.4]`. Include `revision` in live mode. |
+| `swipe` | `from`, `to` and `duration_ms` use the same bounds as Swipe. Include `revision` in live mode. |
+| `stats` | Live mode only. No arguments. |
 | `frame` | `output` is a new absolute PNG path on this Mac. |
 | `stop` | No arguments. Release this client. |
 
@@ -318,8 +412,10 @@ UI tests remain the authority for application assertions.
 
 Add `--clipboard` to a Control session only when the operator needs text
 transfer. Clipboard access is off otherwise. Use `--keyboard` to attach the phone's temporary hardware keyboard at
-session start when typing is expected. Otherwise a first key or paste
-attaches it. This can hide the on-screen keyboard. Control reuses the
+session start when typing is expected. Without this flag, live mode
+rejects `key` and `type` with `keyboard_disabled`. Other interactive
+modes can attach the keyboard on the first key or paste. This can hide
+the on-screen keyboard. Control reuses the
 attachment for subsequent keys, checks current focus before each write
 and releases the keyboard on exit. During consecutive edits the Mac
 retains only a local reference to the verified first responder. Use its center only for a read-only hit test. Require the same
@@ -406,6 +502,10 @@ No music library or microphone access is required.
 
 ## Integration references
 
+- [Gander](https://github.com/Omni-Interaction-Gander/Omni-Interaction-Agent/blob/main/gander_runtime/gander_runtime/screen.py)
+  separates incoming pictures from inference. [Mobile Agent](https://github.com/gesposito/mobile-agent/tree/main/crates/mirror)
+  keeps live interface state and rejects obsolete references. Control uses
+  the existing local decoder and Apple Vision for these responsibilities.
 - [ipb](https://github.com/ipbtools/ipb/blob/8c227a10710dad479852aa0203de729fed57471b/Sources/ipb_ax.py)
   demonstrates foreground selection and direct application snapshots on
   iOS 27. Application snapshots and touch commands have independent receipts.

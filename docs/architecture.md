@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.8.0`
+Document revision: `2.9.0`
 
 Revised: `2026-12-15`
 
@@ -13,6 +13,34 @@ A new verified session gets a new opaque ID. Keep the outer transport
 independent of the client, service failures, clipboard and media lifetimes.
 Check endpoint availability and authenticated RSD separately. Do not assume
 that the presence of a particular VPN executable establishes connectivity.
+
+Control 2.13.0 adds [live observation](control.md#live-observation).
+Decode the original HEVC or H.264 access units once on the Mac. Request
+VideoToolbox hardware acceleration and query the actual decoder. Prepare
+both Vision paths with a local bi-planar buffer in the same process
+before requesting the display lease. Use one fixed accurate Vision
+revision for the live session. This keeps model selection independent of
+clipped or changing glyphs on macOS 27. Verify revision support and the
+bilingual sample before control. Report the available languages separately
+from on-demand recognition. The passive watch uses that on-demand
+language set for full reads when movement settles. Hold the
+newest pixel buffer under a short lock. Compare reduced luminance outside
+that lock. Estimate vertical displacement between pictures, coalesce changes
+and let one Vision worker inspect the latest relevant pixels. Include a
+margin for fixed bars in the entering strip. Scale the luminance plane
+for previews only, without encoding an intermediate file. Pace moving reads
+using accumulated process CPU time. Never delay touch for this budget. A static
+display needs no repeated recognition. Do not transcode, queue video for
+inference, write images, open a network endpoint or send input from this
+observer. A slow reader can miss intermediate notifications. Input receipts
+remain separate and ordered.
+
+Only a settled reading bound to the active generation may supply a live
+visual target. Invalidate it on motion, expired evidence or recognition
+failure. Compare the newest picture again at dispatch. A stale revision
+must fail before pressing. Continuing and lifting an existing contact do
+not depend on recognition. Stopping must release the control lease without
+waiting for a pending recognition request.
 
 Control can also own only the touch and accessibility channels. This
 mode sends no display request, opens no media socket and requires no
