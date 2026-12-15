@@ -2111,3 +2111,32 @@ index 754b47f..64d1d64 100644
 +		if handler != nil {
 +			handler(percent, status)
 +		}
+diff --git a/ios/pasteboard/pasteboard.go b/ios/pasteboard/pasteboard.go
+--- a/ios/pasteboard/pasteboard.go
++++ b/ios/pasteboard/pasteboard.go
+@@ -12,0 +13 @@
++	"context"
+@@ -75 +76,6 @@
+-	xpcConn, err := ios.ConnectToXpcServiceTunnelIface(device, ServiceName)
++	return NewWithContext(context.Background(), device)
++}
++
++// NewWithContext binds the transport to a bounded clipboard transaction.
++func NewWithContext(ctx context.Context, device ios.DeviceEntry) (*Connection, error) {
++	xpcConn, err := ios.ConnectToXpcServiceTunnelIfaceContext(ctx, device, ServiceName)
+diff --git a/ios/hid/controls.go b/ios/hid/controls.go
+--- a/ios/hid/controls.go
++++ b/ios/hid/controls.go
+@@ -3,0 +4 @@
++	"context"
+@@ -67,0 +69,10 @@
++}
++
++// PressButtonContext uses only the button service, without querying display or hinge state.
++func PressButtonContext(ctx context.Context, device ios.DeviceEntry, button Button) error {
++	conn, err := ios.ConnectToXpcServiceTunnelIfaceContext(ctx, device, indigoServiceName)
++	if err != nil {
++		return err
++	}
++	c := Controls{indigo: &xpcMessageConn{conn: conn}, grace: closeGrace}
++	return errors.Join(c.PressButton(button, 0), c.Close())
