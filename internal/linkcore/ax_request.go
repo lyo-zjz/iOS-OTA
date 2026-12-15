@@ -189,18 +189,49 @@ func displaySize(info map[string]any) (width, height float64, err error) {
 	return width, height, nil
 }
 
-func readControls(parent context.Context, device ios.DeviceEntry) (*ControlTree, error) {
+// The input owner serializes requests. Only transports survive a read.
+// A deadline or protocol error retires both connections and their inbox.
+type inspector struct {
+	service  *deviceinfo.Connection
+	client   axClient
+	lifetime context.Context
+	cancel   context.CancelFunc
+}
+
+func (i *inspector) close() {
+	if i.cancel != nil {
+		i.cancel()
+	}
+	if i.service != nil {
+		_ = i.service.Close()
+	}
+	if i.client.conn != nil {
+		_ = i.client.conn.Close()
+	}
+	*i = inspector{}
+}
+
+func (i *inspector) read(parent context.Context, device ios.DeviceEntry) (tree *ControlTree, err error) {
 	if device.Rsd.GetPort(accessibilityService) == 0 {
 		return nil, coded("tree_unavailable", "remote accessibility is not advertised", nil)
 	}
-	ctx, cancel := context.WithTimeout(parent, 4*time.Second)
-	defer cancel()
-	service, err := deviceinfo.NewDeviceInfoWithContext(ctx, device)
-	if err != nil {
-		return nil, coded("display_info_failed", "could not open device information", err)
+	if i.lifetime == nil {
+		i.lifetime, i.cancel = context.WithCancel(parent)
 	}
-	info, err := service.GetDisplayInfo()
-	_ = service.Close()
+	timeout := time.AfterFunc(4*time.Second, i.cancel)
+	defer func() {
+		if !timeout.Stop() || err != nil || i.lifetime.Err() != nil {
+			i.close()
+		}
+	}()
+	ctx := i.lifetime
+	if i.service == nil {
+		i.service, err = deviceinfo.NewDeviceInfoWithContext(ctx, device)
+		if err != nil {
+			return nil, coded("display_info_failed", "could not open device information", err)
+		}
+	}
+	info, err := i.service.GetDisplayInfo()
 	if err != nil {
 		return nil, coded("display_info_failed", "display metadata is unavailable", err)
 	}
@@ -208,14 +239,21 @@ func readControls(parent context.Context, device ios.DeviceEntry) (*ControlTree,
 	if err != nil {
 		return nil, err
 	}
-	c := axClient{inbox: make(accessibilityInbox, 8), point: [2]float64{w / 2, h / 4}}
-	c.conn, err = dtx.NewTunnelConnectionWithDispatcher(ctx, device, accessibilityService, c.inbox)
-	if err != nil {
-		return nil, coded("tree_unavailable", "could not open accessibility on the paired tunnel", err)
+	c := &i.client
+	c.point = [2]float64{w / 2, h / 4}
+	if c.conn == nil {
+		c.inbox = make(accessibilityInbox, 8)
+		c.conn, err = dtx.NewTunnelConnectionWithDispatcher(ctx, device, accessibilityService, c.inbox)
+		if err != nil {
+			return nil, coded("tree_unavailable", "could not open accessibility on the paired tunnel", err)
+		}
+		if err = c.conn.GlobalChannel().MethodCallAsync("clientNeedsAccessibility:", true); err != nil {
+			return nil, coded("tree_request_failed", "could not enable the accessibility query", err)
+		}
 	}
-	defer c.conn.Close()
-	if err = c.conn.GlobalChannel().MethodCallAsync("clientNeedsAccessibility:", true); err != nil {
-		return nil, coded("tree_request_failed", "could not enable the accessibility query", err)
+	// Only unsolicited data can arrive between completed operations.
+	for range len(c.inbox) {
+		<-c.inbox
 	}
 	start, err := c.target(ctx, axHit, axToken{})
 	if err != nil {
@@ -230,7 +268,7 @@ func readControls(parent context.Context, device ios.DeviceEntry) (*ControlTree,
 		return nil, err
 	}
 	received := time.Now().UTC()
-	tree, err := a.snapshot(view, root.axKey, w, h, received)
+	tree, err = a.snapshot(view, root.axKey, w, h, received)
 	if err != nil {
 		return nil, err
 	}

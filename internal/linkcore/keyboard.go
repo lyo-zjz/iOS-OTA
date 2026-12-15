@@ -107,7 +107,7 @@ func (k keyboard) press(ctx context.Context, p keyPress) (err error) {
 		if e := k.report(keyPress{}); err == nil {
 			err = e
 		}
-		grace(ctx, 80*time.Millisecond)
+		grace(ctx, 12*time.Millisecond)
 	}()
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -123,7 +123,7 @@ func (k keyboard) press(ctx context.Context, p keyPress) (err error) {
 	if err = k.report(p); err != nil {
 		return err
 	}
-	if !grace(ctx, 40*time.Millisecond) {
+	if !grace(ctx, 26*time.Millisecond) {
 		return ctx.Err()
 	}
 	return nil
@@ -167,27 +167,54 @@ func focusedField(tree *ControlTree, identifier string) bool {
 	return count == 1
 }
 
-func sendKeyboard(ctx context.Context, device ios.DeviceEntry, a VideoAction, result *InputResult) (err error) {
+type attachedKeyboard struct {
+	keyboard
+	ready   time.Time
+	release func()
+}
+
+func (k *attachedKeyboard) close() {
+	if k.release != nil {
+		k.release()
+	}
+	*k = attachedKeyboard{}
+}
+
+func (k *attachedKeyboard) attach(ctx context.Context, device ios.DeviceEntry) error {
+	if k.release != nil {
+		return nil
+	}
 	service, disarm, closeKeyboard := touchServiceContext(ctx, 5*time.Second)
-	defer closeKeyboard()
 	conn, err := ios.ConnectToXpcServiceTunnelIfaceContext(service, device, touchService)
 	if err != nil {
+		closeKeyboard()
 		return coded("keyboard_unavailable", "could not open a temporary keyboard", err)
 	}
-	defer conn.Close()
-	k, err := attachKeyboard(conn)
+	board, err := attachKeyboard(conn)
 	if err != nil {
+		_ = conn.Close()
+		closeKeyboard()
 		return coded("keyboard_unavailable", "the phone did not accept a temporary keyboard", err)
 	}
-	defer func() {
-		if detachErr := k.detach(); err == nil && detachErr != nil {
-			err = coded("keyboard_release_failed", "keyboard closure was not confirmed", detachErr)
-		}
-	}()
-	if !disarm() || !grace(ctx, 800*time.Millisecond) {
-		return coded("keyboard_interrupted", "keyboard setup interrupted", ctx.Err())
+	k.keyboard = board
+	k.release = func() { _ = board.detach(); _ = conn.Close(); closeKeyboard() }
+	k.ready = time.Now().Add(800 * time.Millisecond)
+	if !disarm() {
+		k.close()
+		return coded("keyboard_interrupted", "keyboard setup interrupted", nil)
 	}
-	tree, err := readControls(ctx, device)
+	return nil
+}
+
+func (owner *inputOwner) sendKeyboard(ctx context.Context, a VideoAction, result *InputResult) error {
+	k := &owner.keyboard
+	if err := k.attach(ctx, owner.device); err != nil {
+		return err
+	}
+	if d := time.Until(k.ready); d > 0 && !grace(ctx, d) {
+		return coded("keyboard_interrupted", "keyboard setup interrupted", nil)
+	}
+	tree, err := owner.inspector.read(ctx, owner.device)
 	if err != nil {
 		return err
 	}
@@ -200,6 +227,7 @@ func sendKeyboard(ctx context.Context, device ios.DeviceEntry, a VideoAction, re
 		}
 		result.Outcome = "unknown"
 		if pressErr := k.press(ctx, p); pressErr != nil {
+			k.close()
 			return coded("key_failed", "check the field before any further input", pressErr)
 		}
 		result.Outcome = "sent"
@@ -207,7 +235,7 @@ func sendKeyboard(ctx context.Context, device ios.DeviceEntry, a VideoAction, re
 		return nil
 	}
 	if a.Action == "type" {
-		return withClipboard(ctx, device, a, result, func() error { return press(keyPress{key: 0x19, modifier: 0xe3}) })
+		return withClipboard(ctx, owner.device, a, result, func() error { return press(keyPress{key: 0x19, modifier: 0xe3}) })
 	}
 	p, ok := keyboardKey(a.Name)
 	if !ok {

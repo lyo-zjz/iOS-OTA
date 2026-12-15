@@ -15,6 +15,7 @@ import (
 )
 
 type controlOptions struct {
+	keyboard                         bool
 	clipboard                        bool
 	profile                          string
 	duration                         time.Duration
@@ -27,6 +28,7 @@ func parseControl(args []string) (controlOptions, error) {
 	f.StringVar(&o.profile, "profile", "", "owner-only iOS OTA profile")
 	f.DurationVar(&o.duration, "duration", 5*time.Minute, "maximum session length, 1s to 30m")
 	f.BoolVar(&o.check, "check", false, "check authenticated service discovery without reading the screen")
+	f.BoolVar(&o.keyboard, "keyboard", false, "attach a temporary keyboard at the start of the session")
 	f.BoolVar(&o.clipboard, "clipboard", false, "allow explicit Unicode paste and clipboard requests")
 	f.BoolVar(&o.native, "native", false, "use direct controls without a display stream")
 	f.BoolVar(&o.tree, "tree", false, "inspect accessibility without starting screen sharing")
@@ -44,7 +46,7 @@ func parseControl(args []string) (controlOptions, error) {
 			modes++
 		}
 	}
-	if f.NArg() != 0 || o.clipboard && (o.watch || o.check || o.tree || o.read) || modes > 1 || (o.check || o.tree) && f.NFlag() != 2 ||
+	if f.NArg() != 0 || (o.keyboard || o.clipboard) && (o.watch || o.check || o.tree || o.read) || modes > 1 || (o.check || o.tree) && f.NFlag() != 2 ||
 		o.duration < time.Second || o.duration > 30*time.Minute || o.duration%time.Second != 0 {
 		return o, errors.New("choose one Control mode and 1 to 1800 whole seconds")
 	}
@@ -158,7 +160,7 @@ func runControl(parent context.Context, o controlOptions, input io.Reader, outpu
 	defer cancel()
 	c := &controller{clipboard: o.clipboard, native: o.native, abort: cancel, ready: make(chan struct{}), actions: make(chan linkcore.VideoAction), receipts: make(chan linkcore.Response, 1)}
 	defer c.display.close()
-	request := linkcore.VideoRequest{Clipboard: o.clipboard, Native: o.native, Seconds: int(o.duration / time.Second), Interactive: !o.read && !o.watch, Control: !o.read && !o.watch}
+	request := linkcore.VideoRequest{Keyboard: o.keyboard, Clipboard: o.clipboard, Native: o.native, Seconds: int(o.duration / time.Second), Interactive: !o.read && !o.watch, Control: !o.read && !o.watch}
 	stream := make(chan error, 1)
 	go func() {
 		err := linkcore.CallVideo(ctx, o.profile, request, c.actions, c.consume)

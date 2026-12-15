@@ -15,7 +15,7 @@ import (
 
 // The native loop and the video loop own the same serialized input lease.
 // There is no display negotiation in the native path.
-func runInput(ctx context.Context, device ios.DeviceEntry, native bool, input <-chan VideoAction, emit func(Response) error) error {
+func runInput(ctx context.Context, device ios.DeviceEntry, request VideoRequest, input <-chan VideoAction, emit func(Response) error) error {
 	service, disarm, closeTouch := touchServiceContext(ctx, 6*time.Second)
 	defer closeTouch()
 	conn, handle, err := openTouchscreen(service, device)
@@ -26,7 +26,15 @@ func runInput(ctx context.Context, device ios.DeviceEntry, native bool, input <-
 	if !disarm() || ctx.Err() != nil {
 		return coded("swipe_discovery_failed", "touchscreen discovery interrupted", ctx.Err())
 	}
-	if native {
+	owner := inputOwner{device: device}
+	defer owner.inspector.close()
+	defer owner.keyboard.close()
+	if request.Keyboard {
+		if err := owner.keyboard.attach(ctx, device); err != nil {
+			return err
+		}
+	}
+	if request.Native {
 		if err := emit(Response{OK: true, Event: "control_ready"}); err != nil {
 			return err
 		}
@@ -44,14 +52,14 @@ func runInput(ctx context.Context, device ios.DeviceEntry, native bool, input <-
 				return nil
 			}
 			if action.Action == "tree" {
-				tree, err := readControls(ctx, device)
+				tree, err := owner.inspector.read(ctx, device)
 				if e := emit(Response{OK: err == nil, Event: "control_reply", Tree: tree, ErrorCode: errorCode(err)}); e != nil {
 					return e
 				}
 				continue
 			}
 			if action.Action != "tap" && action.Action != "swipe" {
-				if e := emit(deviceInput(ctx, device, action)); e != nil {
+				if e := emit(owner.input(ctx, action)); e != nil {
 					return e
 				}
 				continue
@@ -127,7 +135,14 @@ func (a VideoAction) ValidInput(clipboard bool) bool {
 	return false
 }
 
-func deviceInput(ctx context.Context, device ios.DeviceEntry, action VideoAction) Response {
+type inputOwner struct {
+	device    ios.DeviceEntry
+	inspector inspector
+	keyboard  attachedKeyboard
+}
+
+func (owner *inputOwner) input(ctx context.Context, action VideoAction) Response {
+	device := owner.device
 	result := &InputResult{Outcome: "not_sent"}
 	var err error
 	switch action.Action {
@@ -142,7 +157,7 @@ func deviceInput(ctx context.Context, device ios.DeviceEntry, action VideoAction
 			result.At = time.Now().UTC()
 		}
 	case "type", "key":
-		err = sendKeyboard(ctx, device, action, result)
+		err = owner.sendKeyboard(ctx, action, result)
 	case "clipboard.read", "clipboard.write":
 		err = withClipboard(ctx, device, action, result, nil)
 	default:

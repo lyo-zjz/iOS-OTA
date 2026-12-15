@@ -151,3 +151,33 @@ func TestKeyboardReportsAndRelease(t *testing.T) {
 		t.Fatal("keys held")
 	}
 }
+
+func TestKeyboardRequiresInteractiveControlAndClosesOnce(t *testing.T) {
+	for _, r := range []VideoRequest{{Keyboard: true, Seconds: 1}, {Keyboard: true, Check: true}, {Keyboard: true, Interactive: true, Seconds: 1}} {
+		if validateVideo(&r) == nil {
+			t.Fatal("unexpected keyboard outside control")
+		}
+	}
+	if validateVideo(&VideoRequest{Keyboard: true, Control: true, Native: true, Interactive: true, Seconds: 5}) != nil {
+		t.Fatal("keyboard rejected")
+	}
+	closed := 0
+	k := attachedKeyboard{release: func() { closed++ }}
+	k.close()
+	k.close()
+	if closed != 1 || k.release != nil {
+		t.Fatal("keyboard lifetime")
+	}
+}
+
+func TestInspectionOwnsOnlyItsCurrentLifetime(t *testing.T) {
+	parent := t.Context()
+	life, cancel := context.WithCancel(parent)
+	i := inspector{lifetime: life, cancel: cancel, client: axClient{inbox: make(accessibilityInbox, 1)}}
+	i.client.inbox <- []byte("old")
+	i.close()
+	i.close()
+	if life.Err() == nil || parent.Err() != nil || i.lifetime != nil || i.client.inbox != nil {
+		t.Fatal("inner shutdown disturbed outer transport")
+	}
+}

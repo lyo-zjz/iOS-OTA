@@ -24,7 +24,7 @@ func (s *Session) Video(parent context.Context, r VideoRequest, input <-chan Vid
 	if r.Native {
 		ctx, cancel := context.WithTimeout(parent, time.Duration(r.Seconds)*time.Second)
 		defer cancel()
-		return stats, runInput(ctx, device, true, input, emit)
+		return stats, runInput(ctx, device, r, input, emit)
 	}
 	if device.Rsd.GetPort(display.ServiceName) == 0 {
 		return stats, coded("video_unavailable", "DisplayService is not advertised on the paired device", nil)
@@ -101,7 +101,7 @@ func (s *Session) Video(parent context.Context, r VideoRequest, input <-chan Vid
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			if err := runInput(ctx, device, false, input, emit); err != nil {
+			if err := runInput(ctx, device, r, input, emit); err != nil {
 				cancel(err)
 			}
 		}()

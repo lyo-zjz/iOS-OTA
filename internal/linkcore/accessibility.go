@@ -85,7 +85,9 @@ func (s *Session) Tree(ctx context.Context) (*ControlTree, error) {
 	if err != nil {
 		return nil, err
 	}
-	return readControls(ctx, device)
+	var reader inspector
+	defer reader.close()
+	return reader.read(ctx, device)
 }
 
 const (

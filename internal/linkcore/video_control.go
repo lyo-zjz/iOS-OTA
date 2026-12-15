@@ -14,6 +14,7 @@ import (
 )
 
 type VideoRequest struct {
+	Keyboard    bool `json:"keyboard,omitempty"`
 	Clipboard   bool `json:"clipboard,omitempty"`
 	Native      bool `json:"native,omitempty"`
 	Control     bool `json:"control,omitempty"`
@@ -23,7 +24,7 @@ type VideoRequest struct {
 }
 
 func validateVideo(r *VideoRequest) error {
-	if r == nil || (r.Clipboard || r.Native) && !r.Control || r.Control && !r.Interactive || r.Check && (r.Interactive || r.Seconds != 0) ||
+	if r == nil || (r.Keyboard || r.Clipboard || r.Native) && !r.Control || r.Control && !r.Interactive || r.Check && (r.Interactive || r.Seconds != 0) ||
 		!r.Check && (r.Seconds < 1 || r.Seconds > 1800) {
 		return coded("video_request_invalid", "use a service check or a duration of 1 to 1800 seconds", nil)
 	}
