@@ -82,13 +82,10 @@ SystemOutput *audio_output_create(void) {
         .mBytesPerPacket=4, .mFramesPerPacket=1, .mBytesPerFrame=4,
         .mChannelsPerFrame=Channels, .mBitsPerChannel=16
     };
-    const uint8_t config[] = {0xf8, 0xe6, 0x40, 0x00};
     SystemOutput *out = calloc(1, sizeof(*out));
     if (!out) return NULL;
     out->lock = OS_UNFAIR_LOCK_INIT;
     if (AudioConverterNew(&source, &pcm, &out->codec) ||
-        AudioConverterSetProperty(out->codec, kAudioConverterDecompressionMagicCookie,
-                                  sizeof(config), config) ||
         AudioQueueNewOutput(&pcm, fillBuffer, out, NULL, NULL, 0, &out->queue)) goto failed;
     for (int i = 0; i < BufferCount; i++) {
         AudioQueueBufferRef buffer;

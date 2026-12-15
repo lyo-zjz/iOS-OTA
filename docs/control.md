@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.6.0 · 2026-12-15
+Revision 2.6.1 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -153,7 +153,9 @@ An acknowledgement alone does not establish an app-side result.
 ## System audio
 
 Use `--audio` with a visual interactive session to play iPhone **system
-output** through the paired Mac. For example, run
+output** through the paired Mac. AudioToolbox uses the 48 kHz stereo
+AAC-ELD format with 480 samples per packet directly. A raw four-byte
+AudioSpecificConfig is invalid as a converter cookie on this Mac. For example, run
 `"$OTA" control --profile "$profile" --web --audio --duration 2m`.
 Audio starts with the terminal command. A browser tab controls the display.
 The sound is rendered by the Mac process, so the browser mute button does
