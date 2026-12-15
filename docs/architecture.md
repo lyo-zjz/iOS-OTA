@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.3.1`
+Document revision: `2.4.0`
 
 Revised: `2026-12-15`
 
@@ -42,6 +42,13 @@ not pause video decoding. An independent local Vision request can overlap
 the input receipt. Never let two requests own the paired service reply slot.
 The installer prepares Vision on a static local image before replacing
 an executable. Closing the viewer ends the operation and leaves the outer tunnel alone.
+
+Control can alternatively serve one local RFB viewer. A private
+temporary directory, restricted Unix socket and macOS peer credentials
+scope that connection to the initiating user. Use GoVNC's RFB codec for
+bounded protocol parsing and framebuffer updates. No VNC TCP port is
+opened. Discard clipboard traffic. Check the last transmitted picture
+before input, allow one action in flight and discard unfinished drags.
 
 Only explicit visual Control sessions can add system output. One client
 session identifier binds the two media tracks. A second negotiated

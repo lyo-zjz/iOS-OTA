@@ -1,5 +1,7 @@
 github.com/Masterminds/semver v1.5.0 h1:H65muMkzWKEuNDnfl9d70GUjFniHKHRbFPGBuZ3QEww=
 github.com/Masterminds/semver v1.5.0/go.mod h1:MB6lktGJrhw8PrUyiEoblNEGEQ+RzHPF078ddwwvV3Y=
+github.com/anchorbrowser/govnc v0.1.1-0.20261021133657-7e0e1c7c0ff8 h1:qpJqp8X758/iPsvqn7jaXNaPIrOIsH6cllKmVhxnhCU=
+github.com/anchorbrowser/govnc v0.1.1-0.20261021133657-7e0e1c7c0ff8/go.mod h1:sEePgTu40haRWHq6g5s37miG8SY1S47vECCpZFDb6iE=
 github.com/bluenviron/gortsplib/v5 v5.5.1 h1:jZJb1dLsBMhxW1cFz/CwLhUW5diaqHf/617QyQGx4nY=
 github.com/bluenviron/gortsplib/v5 v5.5.1/go.mod h1:otcPqR836QZej/EYx7njn8vl4TLj8Ya3QAf+GBwh2cQ=
 github.com/bluenviron/mediacommon/v2 v2.8.3 h1:T6xb7ZK3eBixi/HynzhtGRCEIrazwcmGIeu0WDTVISY=

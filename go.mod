@@ -5,6 +5,7 @@ go 1.26.0
 toolchain go1.26.5
 
 require (
+	github.com/anchorbrowser/govnc v0.1.1-0.20261021133657-7e0e1c7c0ff8
 	github.com/bluenviron/gortsplib/v5 v5.5.1
 	github.com/danielpaulus/go-ios v1.3.3-0.20261120090238-ce32daee2115
 	github.com/google/uuid v1.6.0

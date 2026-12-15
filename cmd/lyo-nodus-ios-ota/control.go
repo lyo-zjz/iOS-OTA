@@ -15,11 +15,11 @@ import (
 )
 
 type controlOptions struct {
-	keyboard, web, prepare, audio    bool
-	clipboard                        bool
-	profile                          string
-	duration                         time.Duration
-	check, read, watch, tree, native bool
+	keyboard, web, vnc, prepare, audio bool
+	clipboard                          bool
+	profile                            string
+	duration                           time.Duration
+	check, read, watch, tree, native   bool
 }
 
 func parseControl(args []string) (controlOptions, error) {
@@ -32,6 +32,7 @@ func parseControl(args []string) (controlOptions, error) {
 	f.BoolVar(&o.keyboard, "keyboard", false, "attach a temporary keyboard at the start of the session")
 	f.BoolVar(&o.clipboard, "clipboard", false, "allow explicit Unicode paste and clipboard requests")
 	f.BoolVar(&o.audio, "audio", false, "play system output on this Mac during visual Control")
+	f.BoolVar(&o.vnc, "vnc", false, "serve one VNC client over a private Unix socket")
 	f.BoolVar(&o.web, "web", false, "view and control in a single local browser tab")
 	f.BoolVar(&o.native, "native", false, "use direct controls without a display stream")
 	f.BoolVar(&o.tree, "tree", false, "inspect accessibility without starting screen sharing")
@@ -50,12 +51,12 @@ func parseControl(args []string) (controlOptions, error) {
 		return o, err
 	}
 	modes := 0
-	for _, m := range []bool{o.check, o.watch, o.read, o.tree, o.native, o.web} {
+	for _, m := range []bool{o.check, o.watch, o.read, o.tree, o.native, o.web, o.vnc} {
 		if m {
 			modes++
 		}
 	}
-	if f.NArg() != 0 || o.audio && o.native || (o.keyboard || o.clipboard || o.audio) && (o.watch || o.check || o.tree || o.read) || modes > 1 || (o.check || o.tree) && f.NFlag() != 2 ||
+	if f.NArg() != 0 || o.vnc && o.clipboard || o.audio && o.native || (o.keyboard || o.clipboard || o.audio) && (o.watch || o.check || o.tree || o.read) || modes > 1 || (o.check || o.tree) && f.NFlag() != 2 ||
 		o.duration < time.Second || o.duration > 30*time.Minute || o.duration%time.Second != 0 {
 		return o, errors.New("choose one Control mode and 1 to 1800 whole seconds")
 	}
@@ -218,6 +219,8 @@ func runControl(parent context.Context, o controlOptions, input io.Reader, outpu
 			if err == nil {
 				err = out.Encode(screen)
 			}
+		case o.vnc:
+			err = c.serveVNC(ctx, out, o.keyboard)
 		case o.web:
 			err = c.serveBrowser(ctx, out)
 		case o.watch:

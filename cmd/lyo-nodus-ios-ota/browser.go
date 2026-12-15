@@ -118,15 +118,15 @@ func (c *controller) serveBrowser(parent context.Context, out *json.Encoder) err
 	}
 }
 
-type browserAction struct {
+type viewerAction struct {
 	ID     uint64          `json:"id"`
 	Frame  uint64          `json:"frame"`
 	Method string          `json:"method"`
 	Params json.RawMessage `json:"params"`
 }
 
-func parseBrowserAction(data []byte, next uint64) (browserAction, error) {
-	var a browserAction
+func parseBrowserAction(data []byte, next uint64) (viewerAction, error) {
+	var a viewerAction
 	if !utf8.Valid(data) || jsonValue(json.NewDecoder(bytes.NewReader(data)), 0) != nil || !strictObject(data, &a) ||
 		a.ID != next || a.Frame == 0 || next > 4096 {
 		return a, errParams
@@ -138,7 +138,7 @@ func parseBrowserAction(data []byte, next uint64) (browserAction, error) {
 	return a, errMethod
 }
 
-func (c *controller) browserAction(ctx context.Context, a browserAction, shown *observation) rpcReply {
+func (c *controller) viewerAction(ctx context.Context, a viewerAction, shown *observation) rpcReply {
 	r := rpcReply{Version: "2.0", ID: json.RawMessage(strconv.FormatUint(a.ID, 10))}
 	var err error
 	switch {
@@ -152,7 +152,7 @@ func (c *controller) browserAction(ctx context.Context, a browserAction, shown *
 				break
 			}
 		}
-	case !c.unchanged(shown, browserTarget(a)):
+	case !c.unchanged(shown, viewerTarget(a)):
 		err = errStale
 	default:
 		r.Result, err = c.execute(ctx, rpcRequest{Method: a.Method, Params: a.Params})
@@ -163,7 +163,7 @@ func (c *controller) browserAction(ctx context.Context, a browserAction, shown *
 	return r
 }
 
-func browserTarget(a browserAction) rect {
+func viewerTarget(a viewerAction) rect {
 	var p struct{ Point, From []float64 }
 	if (a.Method != "tap" && a.Method != "swipe") || json.Unmarshal(a.Params, &p) != nil {
 		return rect{}
@@ -252,7 +252,7 @@ func (c *controller) liveView(parent context.Context, ws *websocket.Conn) error 
 				return errors.New("request_in_progress")
 			}
 			*slot = make(chan rpcReply, 1)
-			go func(screen *observation, replies chan<- rpcReply) { replies <- c.browserAction(ctx, a, screen) }(shown, *slot)
+			go func(screen *observation, replies chan<- rpcReply) { replies <- c.viewerAction(ctx, a, screen) }(shown, *slot)
 		case reply := <-reading:
 			reading = nil
 			if send(websocket.JSON, reply) != nil {

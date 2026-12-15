@@ -17,12 +17,12 @@ func TestControlOptions(t *testing.T) {
 	if o, err := parseControl([]string{"--prepare"}); err != nil || !o.prepare {
 		t.Fatal("offline preparation unavailable")
 	}
-	for _, args := range []string{"--audio --native", "--audio --read", "--audio --watch", "--prepare", "--web --read", "--web --native", "--check --web", "--read --watch", "--check --read", "--duration 1ms", "--duration 1801s", "--duration 0s", "--check --duration 1s", "extra"} {
+	for _, args := range []string{"--vnc --clipboard", "--vnc --native", "--vnc --web", "--vnc --watch", "--audio --native", "--audio --read", "--audio --watch", "--prepare", "--web --read", "--web --native", "--check --web", "--read --watch", "--check --read", "--duration 1ms", "--duration 1801s", "--duration 0s", "--check --duration 1s", "extra"} {
 		if _, err := parseControl(strings.Fields("--profile private " + args)); err == nil {
 			t.Errorf("accepted %q", args)
 		}
 	}
-	for _, args := range []string{"--audio", "--web --audio", "--web", "--web --keyboard --clipboard", "--check", "--watch --duration 1s", "--read", "--duration 30m", ""} {
+	for _, args := range []string{"--vnc", "--vnc --keyboard --audio", "--audio", "--web --audio", "--web", "--web --keyboard --clipboard", "--check", "--watch --duration 1s", "--read", "--duration 30m", ""} {
 		if _, err := parseControl(strings.Fields("--profile private " + args)); err != nil {
 			t.Errorf("%s: %v", args, err)
 		}

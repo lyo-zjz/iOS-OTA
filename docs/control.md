@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.7.1 · 2026-12-15
+Revision 2.8.0 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -155,6 +155,26 @@ Late pictures are skipped. Input on an old or changed screen is refused.
 Read-only inspection uses the latest image and can resample when a
 layout transition would invalidate a reading.
 An acknowledgement alone does not establish an app-side result.
+
+## Local VNC
+
+Run `"$OTA" control --profile "$profile" --vnc --duration 10m` on
+the paired Mac. Open the printed `socket` path with a viewer supporting
+Unix sockets, such as [TigerVNC](https://tigervnc.org/doc/vncviewer.html)
+using `vncviewer /path/from/the/terminal`. A browser needs no VNC client.
+One connection from the same Mac user can attach. Closing the viewer or
+reaching the session limit removes the socket. Never forward the socket
+onto a network. Access control comes from the file permissions and peer
+identity. The local protocol does not prompt for another password.
+
+Use the primary mouse button for taps and drags. With `--keyboard`,
+printable US keys and editing keys go through the same focused-field
+checks as terminal Control. The viewer has no clipboard integration.
+The terminal reports action receipts without coordinates or typed text.
+Raw and Tight JPEG viewers are supported in portrait. RFB delivers
+framebuffer updates on request. It cannot report when the viewer has
+actually put a frame on its display. A changed or stale source blocks
+input. Use a visual or native postcondition for scripted verification.
 
 ## System audio
 
