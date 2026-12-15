@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.0.2 · 2026-12-15
+Revision 2.0.3 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -113,6 +113,31 @@ integer ID per request. The interactive client accepts up to 4096 requests
 and 64 KiB per request. It emits a `ready` notification on the first
 decoded frame. The terminal can contain private screen contents. Pipe it
 only to a trusted local consumer.
+
+## Accessibility
+
+`control --tree` reads native controls once without opening a video stream.
+Use the `tree` method inside a visual session. Request a current native control
+with `identifier` or `label` in place of `text` in find, wait, tap or expect.
+An optional `role` narrows an accessibility query. Identifier matching is
+case-sensitive. Labels use the same exact text rules as Vision. For example,
+
+~~~json
+{"jsonrpc":"2.0","id":5,"method":"find","params":{"label":"Voice","role":"button"}}
+~~~
+
+Each request opens a short-lived accessibility connection over the current
+authenticated tunnel. Assemble a single initial result and its matching
+additional attributes. Do not reuse an old dump after acting. Limit the
+output to visible, reachable controls with normalized bounds. Keep the
+control hierarchy using per-reading indexes. No raw device archive, process
+ID, field value or password content enters the reply. A disabled, password
+or ambiguous target cannot receive a selector-based tap. Compare screen
+geometry and visible pixels with the observation before sending a gesture.
+Return a clear failure when the service is absent, the frame and tree do
+not describe the same portrait screen, or the response times out.
+The direct service depends on iOS version and the developer image.
+UI tests remain the authority for application assertions.
 
 ## Integration references
 

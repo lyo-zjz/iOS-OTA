@@ -9,7 +9,13 @@ The Universal HID request format and touchscreen report encoding are adapted
 from [OpenDevice](https://github.com/oops-workplace/opendevice/blob/d49b95b839c133e2e7e588147b2caab63fec69e4/opendevice/input/hid.py).
 OpenDevice is MIT licensed under the same terms below.
 
+The accessibility wire format and trait mapping are informed by the
+[iphone-cli accessibility implementation](https://github.com/HyunSeob/iphone-cli/tree/a614a2c7d4a56486157457bfe466f3c6a76b7a64/src/ax).
+The Go implementation uses the already pinned property list and DTX packages.
+
 ## MIT License
+
+Copyright (c) 2026 HyunSeob
 
 Copyright (c) 2026 cyrilchan
 
