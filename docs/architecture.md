@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.0.0`
+Document revision: `2.0.1`
 
 Revised: `2026-12-15`
 
@@ -13,6 +13,11 @@ A new verified session gets a new opaque ID. Keep the outer transport
 independent of the client, service failures, clipboard and media lifetimes.
 Check endpoint availability and authenticated RSD separately. Do not assume
 that the presence of a particular VPN executable establishes connectivity.
+
+Control can also own only the touch and accessibility channels. This
+mode sends no display request, opens no media socket and requires no
+decoder. The Mac still holds one serialized input lease. Interactive
+sessions release input when stopped, even if a media operation failed.
 
 ## Video
 

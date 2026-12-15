@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.0.5 · 2026-12-15
+Revision 2.1.0 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -88,8 +88,9 @@ services. Stop screen sharing before opening the microphone or camera.
 Use exact visible text with surrounding whitespace removed. Matching ignores
 case and repeated spaces. Coordinates are normalized from the top left. A
 reading contains the generation, frame number, reception time, dimensions
-and items with labels, confidence and bounds. Vision uses English and both
-written forms of Chinese. Recognition uses the latest frame and never queues
+and items with labels, confidence and bounds. Vision automatically detects language among the languages supported
+by the current Mac. Control lists those languages during a check.
+Developer identifiers and normalized points do not depend on locale. Recognition uses the latest frame and never queues
 a video backlog. Watch emits changes and does not write images.
 
 | Method | Parameters |
@@ -113,6 +114,30 @@ integer ID per request. The interactive client accepts up to 4096 requests
 and 64 KiB per request. It emits a `ready` notification on the first
 decoded frame. The terminal can contain private screen contents. Pipe it
 only to a trusted local consumer.
+
+## Independent native control
+
+Run `"$OTA" control --profile "$profile" --native --duration 5m` for
+the same standard-input protocol without a display stream. The Mac opens
+the paired touch service and takes the same exclusive lease. Read, tree,
+find, wait, tap, swipe and stop are available. Read returns the accessibility
+tree in this mode. Use a label or an identifier for named controls. Pixel
+text selectors and frame export require the visual session. A coordinate
+tap goes directly to the current touchscreen. Only use coordinates on a
+known target. A sent receipt is still distinct from a checked result.
+
+For example, every request below runs without XCTest. IDs are examples
+for the disposable test screen.
+
+~~~json
+{"jsonrpc":"2.0","id":1,"method":"find","params":{"identifier":"first"}}
+{"jsonrpc":"2.0","id":2,"method":"tap","params":{"identifier":"first","expect":{"label":"First 1"}}}
+{"jsonrpc":"2.0","id":3,"method":"stop"}
+~~~
+
+Use `--tree` for a single noninteractive read without opening touch. Use
+`--watch` for a continuous stream of changes in the visible text. These
+modes do not automatically switch when another service is unavailable.
 
 ## Accessibility
 
