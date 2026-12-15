@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.3.0`
+Document revision: `2.3.1`
 
 Revised: `2026-12-15`
 
@@ -96,6 +96,13 @@ on this channel. A control EOF, cancellation, timeout or connection loss
 ends input, releases a held touch, stops this stream and closes the inner
 services. Never recover by replaying a gesture. The outer tunnel retains
 its existing independent lifetime. Idle operation opens no media service.
+
+Teardown selects the negotiated remote SSRC for each output belonging
+to the client session UUID. When a start is interrupted, ask the device
+which streams belong to this operation. Never request a device-wide stop.
+Check that the selected session has disappeared. Service errors expose
+only the action and a numeric CoreDevice code. A failed request never
+logs the device's raw reply.
 
 ## Direct swipe
 

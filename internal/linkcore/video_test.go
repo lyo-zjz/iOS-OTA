@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/danielpaulus/go-ios/ios/display"
 	"github.com/pion/rtcp"
 	"github.com/pion/rtp"
 )
@@ -331,5 +332,14 @@ func TestVideoLeaseAndCancellation(t *testing.T) {
 				t.Fatal("tunnel changed")
 			}
 		})
+	}
+}
+
+func TestMediaErrorsAreScoped(t *testing.T) {
+	if err := mediaError("video_start_failed", "start", &display.DeviceError{Code: 9022}); errorCode(err) != "display_sensor_conflict" {
+		t.Fatal(err)
+	}
+	if err := mediaError("video_start_failed", "start", &display.DeviceError{Code: 9021}); publicError(err) != "video_start_failed: start (CoreDevice 9021)" {
+		t.Fatal(err)
 	}
 }

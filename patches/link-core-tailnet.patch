@@ -187,7 +187,7 @@ index 0000000..a623606
 +	return err
 +}
 diff --git a/ios/display/display.go b/ios/display/display.go
-index 84120e0..e138468 100644
+index 84120e0..7b2b374 100644
 --- a/ios/display/display.go
 +++ b/ios/display/display.go
 @@ -20 +20 @@ const (
@@ -218,7 +218,7 @@ index 84120e0..e138468 100644
 +	id := uuid.New()
 +	return id, s.startTrack(ctx, id, "video", offer, req)
 +}
-@@ -106,16 +110,8 @@ func (s *Service) StartVideoStream(ctx context.Context, req VideoStreamRequest)
+@@ -106,19 +110,33 @@ func (s *Service) StartVideoStream(ctx context.Context, req VideoStreamRequest)
 -	input := map[string]interface{}{
 -		"clientSupportedFeatures": clientSupportedFeatures,
 -		"direction":               "output",
@@ -235,6 +235,9 @@ index 84120e0..e138468 100644
 -		"senderIP":     req.SenderIP,
 -		"timeout":      negotiationTimeoutSeconds,
 -		"type":         "video",
+-	}
+-
+-	if _, err := s.invoke(ctx, featureStartMediaStream, actionMediaStreamStart, input); err != nil {
 +// StartAudioStream requests system output on the existing display session.
 +func (s *Service) StartAudioStream(ctx context.Context, id uuid.UUID, req VideoStreamRequest) error {
 +	if id == uuid.Nil || req.ReceiverIP == "" || req.SenderIP == "" || req.ReceiverPort <= 0 || req.ReceiverPort > 65535 {
@@ -243,11 +246,10 @@ index 84120e0..e138468 100644
 +	offer, err := buildAudioNegotiatorOffer(uuid.New(), rand.Uint32())
 +	if err != nil {
 +		return err
-@@ -122,0 +119,2 @@ func (s *Service) StartVideoStream(ctx context.Context, req VideoStreamRequest)
++	}
 +	return s.startTrack(ctx, id, "audio", offer, req)
 +}
-@@ -124 +122,21 @@ func (s *Service) StartVideoStream(ctx context.Context, req VideoStreamRequest)
--	if _, err := s.invoke(ctx, featureStartMediaStream, actionMediaStreamStart, input); err != nil {
++
 +func (s *Service) startTrack(ctx context.Context, id uuid.UUID, kind string, offer []byte, req VideoStreamRequest) error {
 +	options := map[string]any{
 +		"AVCMediaStreamNegotiatorAccessNetworkType":     map[string]any{"int": accessNetworkType},
@@ -269,22 +271,104 @@ index 84120e0..e138468 100644
 +	}
 +	output, err := s.invoke(ctx, featureStartMediaStream, actionMediaStreamStart, input)
 +	if err != nil {
-@@ -128 +146,6 @@ func (s *Service) StartVideoStream(ctx context.Context, req VideoStreamRequest)
+@@ -128 +146 @@ func (s *Service) StartVideoStream(ctx context.Context, req VideoStreamRequest)
 -		return clientSessionID, err
 +		return err
-+	}
+@@ -130 +148,6 @@ func (s *Service) StartVideoStream(ctx context.Context, req VideoStreamRequest)
+-	return clientSessionID, nil
 +	if req.StreamConfig != nil {
 +		c, _ := output["connection"].(map[string]interface{})
 +		cfg, _ := c["streamConfig"].(map[string]interface{})
 +		req.StreamConfig(cfg)
-@@ -130 +153 @@ func (s *Service) StartVideoStream(ctx context.Context, req VideoStreamRequest)
--	return clientSessionID, nil
++	}
 +	return nil
-@@ -134,2 +157,2 @@ func (s *Service) StartVideoStream(ctx context.Context, req VideoStreamRequest)
+@@ -133,7 +156,5 @@ func (s *Service) StartVideoStream(ctx context.Context, req VideoStreamRequest)
+-// StopMediaStream stops this client's stream. stopAll is a key the payload is
 -// expected to carry, and must be true, though a client only ever holds one
 -// stream. The device often drops the channel mid-stop, which means it worked.
-+// expected to carry, and must be true, and ends both output tracks in this session.
-+// The device often drops the channel mid-stop, which means it worked.
+-func (s *Service) StopMediaStream(ctx context.Context, clientSessionID uuid.UUID) error {
+-	input := map[string]interface{}{
+-		"avcMediaStreamOptionClientSessionID": map[string]interface{}{"uuid": clientSessionID},
+-		"stopAll":                             true,
++// StreamsForSession resolves this client's output tracks from the phone.
++// A missing ownership field is never authority to stop another stream.
++func (s *Service) StreamsForSession(ctx context.Context, id uuid.UUID) ([]uint32, error) {
++	if id == uuid.Nil {
++		return nil, fmt.Errorf("missing display session")
+@@ -141 +162,55 @@ func (s *Service) StopMediaStream(ctx context.Context, clientSessionID uuid.UUID
+-	_, err := s.invoke(ctx, featureStopMediaStream, actionMediaStreamStop, input)
++	status, err := s.invoke(ctx, "com.apple.coredevice.feature.getmediastreamserverstatus", "com.apple.coredevice.action.mediastreamstatus", map[string]any{})
++	if err != nil {
++		return nil, err
++	}
++	sessions, ok := status["sessions"].([]any)
++	if !ok || len(sessions) > 256 {
++		return nil, fmt.Errorf("unknown media inventory")
++	}
++	var tracks []uint32
++	for _, item := range sessions {
++		entry, _ := item.(map[string]any)
++		connection, _ := entry["connection"].(map[string]any)
++		options, _ := connection["options"].(map[string]any)
++		owner, _ := options["avcMediaStreamOptionClientSessionID"].(map[string]any)
++		var session uuid.UUID
++		switch raw := owner["uuid"].(type) {
++		case uuid.UUID:
++			session = raw
++		case string:
++			session, _ = uuid.Parse(raw)
++		}
++		if session == uuid.Nil {
++			return nil, fmt.Errorf("unknown media owner")
++		}
++		if session != id {
++			continue
++		}
++		config, _ := connection["streamConfig"].(map[string]any)
++		var token uint64
++		switch v := config["RemoteSSRC"].(type) {
++		case uint64:
++			token = v
++		case int64:
++			token = uint64(v)
++		}
++		if token == 0 || token > 0xffffffff {
++			return nil, fmt.Errorf("invalid media token")
++		}
++		tracks = append(tracks, uint32(token))
++	}
++	return tracks, nil
++}
++
++func (s *Service) StopMediaStreams(ctx context.Context, tracks []uint32) error {
++	if len(tracks) == 0 || len(tracks) > 2 {
++		return fmt.Errorf("expected one or two owned media streams")
++	}
++	ids := make([]any, len(tracks))
++	for i, token := range tracks {
++		if token == 0 {
++			return fmt.Errorf("missing media token")
++		}
++		ids[i] = uint64(token)
++	}
++	_, err := s.invoke(ctx, featureStopMediaStream, actionMediaStreamStop, map[string]any{"stopAll": false, "identifiers": ids})
+@@ -144,0 +220,5 @@ func (s *Service) StopMediaStream(ctx context.Context, clientSessionID uuid.UUID
++// DeviceError includes only the CoreDevice error number.
++type DeviceError struct{ Code int64 }
++
++func (e *DeviceError) Error() string { return fmt.Sprintf("display: CoreDevice %d", e.Code) }
++
+@@ -177 +257,9 @@ func (s *Service) invoke(ctx context.Context, feature, action string, input map[
+-		return nil, fmt.Errorf("display: unexpected response to %s: %+v", feature, response)
++		if problem, ok := response["CoreDevice.error"].(map[string]any); ok {
++			switch code := problem["code"].(type) {
++			case int64:
++				return nil, &DeviceError{Code: code}
++			case uint64:
++				return nil, &DeviceError{Code: int64(code)}
++			}
++		}
++		return nil, fmt.Errorf("display: unexpected response to %s", feature)
 diff --git a/ios/display/offer.go b/ios/display/offer.go
 index 5d8fc5c..533dfe6 100644
 --- a/ios/display/offer.go
@@ -359,6 +443,51 @@ index 1c9ae05..065b7bb 100644
 +	require.Equal(t, fieldVarintPadded(nil, 1, 1, 5), settings[:6])
 +	assert.Equal(t, []byte{16, 0, 24, 0, 32, 255, 188, 1, 40, 0, 48, 0}, settings[6:])
 +}
+diff --git a/ios/display/service_test.go b/ios/display/service_test.go
+index 5ebb95a..3ee7b1a 100644
+--- a/ios/display/service_test.go
++++ b/ios/display/service_test.go
+@@ -92,3 +92,7 @@ func newService(c xpcConn) *Service {
+-func TestStopMediaStreamSendsStopAll(t *testing.T) {
+-	// The device rejects the request without stopAll, and rejects it as invalid
+-	// when false, so the request must carry it as true.
++func TestStopOnlyOwnedTracks(t *testing.T) {
++	id := uuid.New()
++	stream := func(owner any, token uint64) any {
++		return map[string]any{"connection": map[string]any{
++			"options":      map[string]any{"avcMediaStreamOptionClientSessionID": map[string]any{"uuid": owner}},
++			"streamConfig": map[string]any{"RemoteSSRC": token}}}
++	}
+@@ -96 +100 @@ func TestStopMediaStreamSendsStopAll(t *testing.T) {
+-	f.reply = map[string]interface{}{"CoreDevice.output": map[string]interface{}{}}
++	f.reply = map[string]any{"CoreDevice.output": map[string]any{"sessions": []any{stream(uuid.New(), 55), stream(id, 9), stream(id.String(), 12)}}}
+@@ -98,2 +102,5 @@ func TestStopMediaStreamSendsStopAll(t *testing.T) {
+-
+-	require.NoError(t, s.StopMediaStream(context.Background(), uuid.New()))
++	tracks, err := s.StreamsForSession(t.Context(), id)
++	require.NoError(t, err)
++	require.Equal(t, []uint32{9, 12}, tracks)
++	require.NoError(t, s.StopMediaStreams(t.Context(), tracks))
++	require.Error(t, s.StopMediaStreams(t.Context(), nil))
+@@ -101 +108,6 @@ func TestStopMediaStreamSendsStopAll(t *testing.T) {
+-	require.Len(t, sent, 1)
++	require.Len(t, sent, 2)
++	input := sent[1]["CoreDevice.input"].(map[string]any)
++	assert.Equal(t, false, input["stopAll"])
++	assert.Equal(t, []any{uint64(9), uint64(12)}, input["identifiers"])
++	assert.Equal(t, actionMediaStreamStop, sent[1]["CoreDevice.actionIdentifier"])
++}
+@@ -103,5 +115,5 @@ func TestStopMediaStreamSendsStopAll(t *testing.T) {
+-	input, ok := sent[0]["CoreDevice.input"].(map[string]interface{})
+-	require.True(t, ok, "request carries an input dictionary")
+-	assert.Equal(t, true, input["stopAll"])
+-	assert.Contains(t, input, "avcMediaStreamOptionClientSessionID")
+-	assert.Equal(t, actionMediaStreamStop, sent[0]["CoreDevice.actionIdentifier"])
++func TestDisplayErrorOnlyIncludesCode(t *testing.T) {
++	f := newFakeConn()
++	f.reply = map[string]any{"CoreDevice.error": map[string]any{"code": int64(9022), "userInfo": "private"}}
++	_, err := newService(f).StreamsForSession(t.Context(), uuid.New())
++	require.EqualError(t, err, "display: CoreDevice 9022")
 diff --git a/ios/dtx_codec/channel.go b/ios/dtx_codec/channel.go
 index 9509086..08e8d76 100644
 --- a/ios/dtx_codec/channel.go

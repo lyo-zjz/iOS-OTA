@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.7.0 · 2026-12-15
+Revision 2.7.1 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -297,6 +297,14 @@ tap it once, then check for the new message, one increment in the local
 count and a cleared draft. Repeated text or an interrupted result needs
 inspection before taking any new action. The fixture has no real recipient
 or social account. An input test never authorizes live messaging.
+
+### Display conflicts
+
+If iOS returns CoreDevice 9022, end camera or microphone use before
+starting a display operation. Direct native control remains separate.
+Display shutdown only targets this client's media identifiers and checks
+the current session list. Treat an uncertain stop as unconfirmed. A new
+view does not stop streams owned by another Mac.
 
 ### Audio rehearsal
 

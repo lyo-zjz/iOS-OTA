@@ -12,6 +12,11 @@ OpenDevice is MIT licensed under the same terms below.
 The accessibility wire format and trait mapping are informed by the
 [iphone-cli accessibility implementation](https://github.com/HyunSeob/iphone-cli/tree/a614a2c7d4a56486157457bfe466f3c6a76b7a64/src/ax).
 The Go implementation uses the already pinned property list and DTX packages.
+Session-scoped media teardown follows the CoreDevice field mapping in
+[iphone-cli media control](https://github.com/HyunSeob/iphone-cli/blob/a614a2c7d4a56486157457bfe466f3c6a76b7a64/src/device/media.rs).
+The display and system-output protocol is also documented by
+[pymobiledevice3](https://github.com/doronz88/pymobiledevice3/blob/0af81160865d83183f396486148347a02a9b7983/docs/guides/screen-mirroring.md).
+iOS OTA uses its own Go and AudioToolbox implementation.
 
 The keyboard report format follows the MIT-licensed
 [idevice 0.1.68](https://docs.rs/idevice/0.1.68/src/idevice/services/core_device/hid.rs.html)

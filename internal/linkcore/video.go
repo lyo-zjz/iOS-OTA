@@ -3,10 +3,12 @@ package linkcore
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"time"
 
+	"github.com/danielpaulus/go-ios/ios"
 	"github.com/danielpaulus/go-ios/ios/display"
 	"github.com/google/uuid"
 )
@@ -55,6 +57,7 @@ func (s *Session) Video(parent context.Context, r VideoRequest, input <-chan Vid
 		return stats, coded("video_unavailable", "could not open DisplayService on the tunnel", err)
 	}
 	defer screen.Close()
+	var sound audioReceiver
 	var track mediaTrack
 	var negotiationErr error
 	start, cancelStart := context.WithTimeout(parent, 13*time.Second)
@@ -69,24 +72,19 @@ func (s *Session) Video(parent context.Context, r VideoRequest, input <-chan Vid
 		defer func() {
 			stop, cancel := context.WithTimeout(context.WithoutCancel(parent), 3*time.Second)
 			defer cancel()
-			channel := screen
-			if startErr != nil {
-				// An interrupted start invalidates its XPC framing.
-				fresh, e := display.NewWithContext(stop, device)
-				if e != nil {
-					return
-				}
-				defer fresh.Close()
-				channel = fresh
+			var rejected *display.DeviceError
+			if track.addr == nil && errors.As(startErr, &rejected) {
+				return
 			}
-			e := channel.StopMediaStream(stop, id)
-			if e != nil && !errors.Is(e, io.EOF) && !errors.Is(e, io.ErrUnexpectedEOF) && result == nil {
-				result = coded("video_stop_failed", "could not confirm DisplayService shutdown", e)
+			interrupted := startErr != nil || (r.Audio && sound.addr == nil)
+			e := stopDisplay(stop, device, screen, id, interrupted, track.local, sound.local)
+			if e != nil && result == nil {
+				result = mediaError("video_stop_failed", "could not confirm release of owned display streams", e)
 			}
 		}()
 	}
 	if startErr != nil {
-		return stats, coded("video_start_failed", "DisplayService did not start the requested stream", startErr)
+		return stats, mediaError("video_start_failed", "DisplayService did not start the requested stream", startErr)
 	}
 	if negotiationErr != nil {
 		return stats, negotiationErr
@@ -94,7 +92,6 @@ func (s *Session) Video(parent context.Context, r VideoRequest, input <-chan Vid
 	if track.addr == nil {
 		return stats, coded("video_negotiation_failed", "DisplayService omitted stream configuration", nil)
 	}
-	var sound audioReceiver
 	if r.Audio {
 		audioSocket, err := s.tunnel.ListenMedia()
 		if err != nil {
@@ -115,7 +112,7 @@ func (s *Session) Video(parent context.Context, r VideoRequest, input <-chan Vid
 		})
 		cancelAudio()
 		if startErr != nil {
-			return stats, coded("audio_start_failed", "DisplayService could not start system audio", startErr)
+			return stats, mediaError("audio_start_failed", "DisplayService could not start system audio", startErr)
 		}
 		if negotiationErr != nil {
 			return stats, negotiationErr
@@ -155,6 +152,62 @@ func (s *Session) Video(parent context.Context, r VideoRequest, input <-chan Vid
 		err = coded("video_no_frames", "no complete video frame was received", nil)
 	}
 	return receiver.stats, err
+}
+
+func mediaError(name, message string, cause error) error {
+	var detail *display.DeviceError
+	if errors.As(cause, &detail) {
+		if detail.Code == 9022 {
+			return coded("display_sensor_conflict", "iOS refused sharing while a camera or microphone is in use (CoreDevice 9022)", cause)
+		}
+		message += fmt.Sprintf(" (CoreDevice %d)", detail.Code)
+	} else if errors.Is(cause, context.DeadlineExceeded) {
+		message += " (timeout)"
+	}
+	return coded(name, message, cause)
+}
+
+// Use only the negotiated identifiers. An interrupted exchange has
+// ambiguous ownership and cannot safely share an XPC response channel.
+func stopDisplay(ctx context.Context, device ios.DeviceEntry, screen *display.Service, id uuid.UUID, interrupted bool, video, audio uint32) error {
+	var tracks []uint32
+	var err error
+	if interrupted || video == 0 {
+		screen, err = display.NewWithContext(ctx, device)
+		if err != nil {
+			return err
+		}
+		defer screen.Close()
+		tracks, err = screen.StreamsForSession(ctx, id)
+		if err != nil || len(tracks) == 0 {
+			return err
+		}
+	} else {
+		tracks = []uint32{video}
+		if audio != 0 {
+			tracks = append(tracks, audio)
+		}
+	}
+	err = screen.StopMediaStreams(ctx, tracks)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return err
+	}
+	// The service can finish closing before the reply arrives. Confirm
+	// ownership on a fresh read-only channel without replaying the stop.
+	inspect, err := display.NewWithContext(ctx, device)
+	if err != nil {
+		return err
+	}
+	defer inspect.Close()
+	for {
+		active, err := inspect.StreamsForSession(ctx, id)
+		if err != nil || len(active) == 0 {
+			return err
+		}
+		if !waitContext(ctx, 80*time.Millisecond) {
+			return ctx.Err()
+		}
+	}
 }
 
 func (r *videoReceiver) receive(ctx context.Context, socket net.PacketConn, emit func(Response) error) error {
