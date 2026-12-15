@@ -18,7 +18,7 @@ struct ControlFixture: App {
             Form {
                 Section("Control Fixture") {
                     Text(route).accessibilityIdentifier("route")
-                    Button("Tone") { tone.play() }
+                    Button(tone.title) { tone.play() }
                         .accessibilityIdentifier("tone")
                     Text(selection).accessibilityIdentifier("result")
                     Button("Reorder") { swapped.toggle() }
@@ -84,7 +84,10 @@ struct ControlFixture: App {
 
 // One short signal generated in memory. No media, microphone or network access.
 @MainActor
+@Observable
 private final class Tone {
+    private(set) var title = "Tone"
+    private var plays = 0
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
 
@@ -102,11 +105,25 @@ private final class Tone {
             let fade = min(1.0, Double(min(i, Int(buffer.frameLength) - i)) / 1200.0)
             samples[i] = Float(0.07 * fade * sin(Double(i) * 2.0 * .pi * 660.0 / 48000.0))
         }
-        do { try engine.start() } catch { return }
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playback, options: .mixWithOthers)
+            try session.setActive(true)
+            try engine.start()
+            title = "Playing"
+        } catch {
+            title = "Playback failed"
+            try? session.setActive(false)
+            return
+        }
         player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             Task { @MainActor in
-                self?.player.stop()
-                self?.engine.stop()
+                guard let self else { return }
+                self.player.stop()
+                self.engine.stop()
+                try? AVAudioSession.sharedInstance().setActive(false)
+                self.plays += 1
+                self.title = "Played \(self.plays)"
             }
         }
         player.play()

@@ -22,12 +22,12 @@ type imageSample struct {
 // The retained image stays valid until release, even while other frames decode.
 func (v *videoDisplay) sample(generation uint64) (*imageSample, error) {
 	v.mu.Lock()
-	if v.decoder == nil || v.last.Sequence == 0 || v.width <= 0 || v.width >= v.height || !fresh(v.last.ReceivedAt, time.Now()) {
+	if v.decoder == nil || v.last.Sequence == 0 || v.width <= 0 || v.width >= v.height || (!fresh(v.last.ReceivedAt, time.Now()) && !fresh(v.confirmed, time.Now())) {
 		v.mu.Unlock()
 		return nil, errStale
 	}
 	s := &imageSample{pixels: C.video_image_copy(v.decoder), screen: observation{
-		Frame: v.last.Sequence, Generation: generation, Received: v.last.ReceivedAt,
+		Frame: v.last.Sequence, Confirmed: v.confirmed, Generation: generation, Received: v.last.ReceivedAt,
 		Width: v.width, Height: v.height, Source: "vision",
 	}}
 	v.mu.Unlock()

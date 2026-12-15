@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"runtime/cgo"
 	"sync"
+	"time"
 	"unsafe"
 
 	"github.com/zjz-connect/ios-ota/internal/linkcore"
@@ -31,6 +32,7 @@ type videoDisplay struct {
 	decoder       *C.VideoDecoder
 	preview       unsafe.Pointer
 	last          linkcore.VideoFrame
+	confirmed     time.Time
 	width, height int
 }
 
@@ -64,12 +66,23 @@ func (v *videoDisplay) decode(frame linkcore.VideoFrame, data []byte) (int, int,
 		return 0, 0, fmt.Errorf("VideoToolbox decode failed (%d)", int(status))
 	}
 	v.last, v.width, v.height = frame, int(w), int(h)
+	v.confirmed = time.Time{}
 	if v.preview != nil {
 		image := C.video_image_copy(v.decoder)
 		C.video_preview_present(v.preview, image)
 		C.video_image_release(image)
 	}
 	return v.width, v.height, nil
+}
+
+func (v *videoDisplay) confirm(stats *linkcore.VideoStats) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if stats == nil || stats.Frames == 0 || v.last.Sequence != stats.Frames || !stats.ConfirmedAt.After(v.last.ReceivedAt) || !stats.ConfirmedAt.After(v.confirmed) || stats.SenderReports == 0 || stats.Packets+stats.Lost != uint64(stats.SenderPackets) {
+		return errors.New("invalid_display_confirmation")
+	}
+	v.confirmed = stats.ConfirmedAt
+	return nil
 }
 
 func (v *videoDisplay) portrait() bool {

@@ -173,15 +173,32 @@ func TestVideoRefreshesAfterMotion(t *testing.T) {
 	observe(3700, 14000, false, 2)
 	observe(3710, 100000, true, 2)
 	observe(4000, 300, false, 2)
-	end := r.lastPicture
-	for _, ms := range []int{150, 600, 1000, 1100, 2000} {
-		if err := r.refreshQuiet(end.Add(time.Duration(ms) * time.Millisecond)); err != nil {
-			t.Fatal(err)
+}
+
+func TestInactiveFrameRequiresAnExactSenderReport(t *testing.T) {
+	peer := &net.UDPAddr{IP: net.ParseIP("fd00::2"), Port: 1024}
+	r := videoReceiver{mediaTrack: mediaTrack{remote: 9, addr: peer}, lastComplete: 101, stats: VideoStats{Frames: 3, Packets: 100, Lost: 1}}
+	when := time.Now()
+	test := func(id uint32, clock uint64, total uint32, addr net.Addr, want bool) {
+		packet, err := (&rtcp.SenderReport{SSRC: id, NTPTime: clock, PacketCount: total}).Marshal()
+		if err != nil || r.confirm(packet, addr, when) != want {
+			t.Fatalf("report acceptance %d %d %d", id, clock, total)
 		}
 	}
-	if requests != 4 || !r.lastPicture.Equal(end) {
-		t.Fatal("missing idle picture refresh, excess feedback or fabricated freshness")
+	test(8, 1, 101, peer, false)
+	test(9, 1, 101, &net.UDPAddr{IP: peer.IP, Port: 9}, false)
+	test(9, 1, 100, peer, false)
+	test(9, 2, 101, peer, true)
+	if !r.stats.ConfirmedAt.Equal(when) {
+		t.Fatal("missing observation time")
 	}
+	test(9, 2, 101, peer, false)
+	r.partial = true
+	test(9, 3, 101, peer, false)
+	r.partial = false
+	test(9, 4, 102, peer, false)
+	r.stats.Packets++
+	test(9, 5, 102, peer, false)
 }
 
 func TestVideoClientRejectsInvalidFraming(t *testing.T) {

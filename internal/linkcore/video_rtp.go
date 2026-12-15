@@ -25,13 +25,16 @@ type VideoFrame struct {
 }
 
 type VideoStats struct {
-	ElapsedMS     int64  `json:"elapsed_ms"`
-	MediaBytes    uint64 `json:"media_bytes"`
-	FeedbackBytes uint64 `json:"feedback_bytes"`
-	Packets       uint64 `json:"packets"`
-	Frames        uint64 `json:"frames"`
-	Lost          uint64 `json:"lost_packets"`
-	Skipped       uint64 `json:"skipped_frames"`
+	SenderReports uint64    `json:"sender_reports,omitempty"`
+	SenderPackets uint32    `json:"sender_packets,omitempty"`
+	ConfirmedAt   time.Time `json:"confirmed_at,omitzero"`
+	ElapsedMS     int64     `json:"elapsed_ms"`
+	MediaBytes    uint64    `json:"media_bytes"`
+	FeedbackBytes uint64    `json:"feedback_bytes"`
+	Packets       uint64    `json:"packets"`
+	Frames        uint64    `json:"frames"`
+	Lost          uint64    `json:"lost_packets"`
+	Skipped       uint64    `json:"skipped_frames"`
 }
 
 type mediaTrack struct {
@@ -108,7 +111,9 @@ type videoReceiver struct {
 	stats                     VideoStats
 	decoder                   depacketizer
 	started, lastPLI          time.Time
-	lastMotion, lastPicture   time.Time
+	lastMotion                time.Time
+	senderClock               uint64
+	lastComplete              uint64
 	highest                   uint32
 	timestamp                 uint32
 	partial, discard, needKey bool
@@ -168,13 +173,31 @@ func (r *videoReceiver) requestKey(now time.Time) error {
 	return r.feedback(b)
 }
 
-// Called once per receiver report on an active stream. A paused encoder
-// must produce a real new frame before the existing freshness rule can pass.
-func (r *videoReceiver) refreshQuiet(now time.Time) error {
-	if r.lastPicture.IsZero() || now.Sub(r.lastPicture) < 650*time.Millisecond {
-		return nil
+// Sender reports keep arriving when an unchanged screen has stopped
+// encoding. Require an advancing source clock and exactly the packet count
+// of our most recent complete picture. An ACK from this Mac is not proof.
+func (r *videoReceiver) confirm(raw []byte, sender net.Addr, now time.Time) bool {
+	addr, ok := sender.(*net.UDPAddr)
+	if !ok || addr.Port != r.addr.Port || !addr.IP.Equal(r.addr.IP) || len(raw) < 28 || raw[1] != 200 {
+		return false
 	}
-	return r.requestKey(now)
+	packets, err := rtcp.Unmarshal(raw)
+	if err != nil || len(packets) == 0 {
+		return false
+	}
+	report, ok := packets[0].(*rtcp.SenderReport)
+	if !ok || report.SSRC != r.remote || report.NTPTime <= r.senderClock {
+		return false
+	}
+	r.senderClock = report.NTPTime
+	r.stats.SenderReports++
+	r.stats.SenderPackets = report.PacketCount
+	count := r.stats.Packets + r.stats.Lost
+	if r.stats.Frames == 0 || r.lastComplete != count || r.partial || r.discard || r.needKey || uint64(report.PacketCount) != count {
+		return false
+	}
+	r.stats.ConfirmedAt = now.UTC()
+	return true
 }
 
 // DisplayService paces frames with an RTCP APP receipt for each marker.
@@ -190,7 +213,6 @@ func (r *videoReceiver) acknowledge(ts uint32) error {
 // One clean reference replaces the low-fidelity prediction chain. Small
 // idle updates and the new reference itself must not rearm the request.
 func (r *videoReceiver) observePicture(now time.Time, size int, key bool) error {
-	r.lastPicture = now
 	const motionBytes = 8 << 10
 	const settle = 140 * time.Millisecond
 	switch {
@@ -286,6 +308,8 @@ func (r *videoReceiver) feed(raw []byte, peer net.Addr, now time.Time) (*VideoFr
 	}
 	r.needKey = false
 	r.stats.Frames++
+	r.lastComplete = r.stats.Packets + r.stats.Lost
+	r.stats.ConfirmedAt = time.Time{}
 	frame := &VideoFrame{r.stats.Frames, now.UTC(), p.Timestamp, r.codec, len(data), key}
 	return frame, data, nil
 }

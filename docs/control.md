@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.6.2 · 2026-12-15
+Revision 2.7.0 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -145,10 +145,12 @@ The viewer shows the latest available portrait frame with a long edge
 of up to 1600 pixels. Recognition and PNG export still use the full
 source. The action readout shows the time to
 receive an action receipt on this Mac. One frame can be in transit.
-A stationary phone can stop encoding. During an active display session,
-Control requests a fresh picture on a quiet stream at most once per
-one-second reporting interval. This uses bandwidth even during a pause.
-No viewer, audio, feedback or stream is kept on an idle pairing.
+An unchanged display can stop producing frames. Keep a separate timestamp
+for an RTCP sender report confirming that the phone sent no more packets
+since a complete picture. It must come from that track, advance the
+sender clock and match the packet count exactly. Any unaccounted changes
+or stale evidence block input. This never rewrites frame times or proves
+an action completed. An idle pairing carries no media or video feedback.
 Late pictures are skipped. Input on an old or changed screen is refused.
 Read-only inspection uses the latest image and can resample when a
 layout transition would invalidate a reading.
@@ -288,7 +290,7 @@ This target is not part of the bridge or its installation.
 
 ### Chat rehearsal
 
-Control Fixture 1.2.0 (3) has a disposable composer. Its Send control
+Control Fixture 1.3.0 (4) has a disposable composer. Its Send control
 only appends text in local memory. Use `draft` to select the ordinary
 field. Type a unique message, check the echo and enabled `send` control,
 tap it once, then check for the new message, one increment in the local
@@ -299,7 +301,8 @@ or social account. An input test never authorizes live messaging.
 ### Audio rehearsal
 
 The same fixture includes a Tone button. It synthesizes one quiet local
-tone on demand. Verify that an idle session can receive the tone after
+tone on demand and updates its label after playback finishes. The test
+uses a short media playback session. It does not change volume. Verify that an idle session can receive the tone after
 more than 20 seconds of silence. Close Control and check the audio counts.
 No music library or microphone access is required.
 

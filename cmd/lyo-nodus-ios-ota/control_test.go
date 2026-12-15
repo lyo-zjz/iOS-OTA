@@ -101,6 +101,26 @@ func TestVisualTargetsAreUniqueAndCurrent(t *testing.T) {
 	}
 }
 
+func TestConfirmationPreservesActualFrameTime(t *testing.T) {
+	now := time.Now()
+	frame := linkcore.VideoFrame{Sequence: 3, ReceivedAt: now.Add(-time.Minute)}
+	ctl := controller{generation: 6, display: videoDisplay{last: frame}}
+	resp := linkcore.Response{Generation: 6, Event: "video_confirmed", Video: &linkcore.VideoStats{Frames: 3, Packets: 20, SenderReports: 1, SenderPackets: 19, ConfirmedAt: now}}
+	if ctl.consume(resp) == nil {
+		t.Fatal("accepted a lower packet count")
+	}
+	resp.Video.SenderPackets = 20
+	if err := ctl.consume(resp); err != nil {
+		t.Fatal(err)
+	}
+	if !ctl.display.last.ReceivedAt.Equal(frame.ReceivedAt) || !ctl.display.confirmed.Equal(now) {
+		t.Fatal("frame or confirmation time lost")
+	}
+	if ctl.consume(resp) == nil {
+		t.Fatal("accepted duplicate confirmation")
+	}
+}
+
 func TestScreenRPCDispatchAndCancellation(t *testing.T) {
 	raw, err := base64.StdEncoding.DecodeString(redBlueFrames["h264"])
 	if err != nil {

@@ -158,6 +158,9 @@ func (v *videoClient) controls(input io.Reader) {
 }
 
 func (v *videoClient) consume(r linkcore.Response) error {
+	if r.Event == "video_confirmed" {
+		return v.display.confirm(r.Video)
+	}
 	if r.Frame != nil {
 		width, height, err := v.display.decode(*r.Frame, r.MediaData)
 		if err != nil {

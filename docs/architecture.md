@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.2.1`
+Document revision: `2.3.0`
 
 Revised: `2026-12-15`
 
@@ -74,13 +74,19 @@ dropped every picture despite continuous packet sequence numbers.
 Version 1.8.2 adds a bounded refresh as movement settles. Keep per-frame
 receipts and receiver reports. Rate hints alone failed to restore the
 text on the paired device, so the receiver requests a clean reference
-picture once after a burst. In 2.6.2 a quiet display can also request
-one fresh picture per reporting interval while a client is watching.
-The phone can otherwise stop encoding unchanged content, causing valid
-stationary screens to exceed the two-second input age limit. Never
-advance a timestamp without receiving an actual picture. Do not request
-frames on every packet or outside a bounded stream. Include refresh
-traffic in video counters.
+picture once after a burst. Do not request frames on a quiet connection.
+An iOS 27 display that has suspended encoding does not respond to those
+requests. Include actual feedback traffic in video counters.
+
+Control distinguishes receipt of a new picture from proof that the
+display source is still current. Parse RTCP sender reports on the
+negotiated track. Only an advancing clock, exact source packet count
+and a completed picture with no partial or discarded frame can confirm
+that picture. Never use our own outgoing feedback, audio, a socket
+check or a generic keepalive as evidence of the screen. Show new evidence
+to the browser without resending a duplicate JPEG or increasing its
+frame count. Time out confirmation with the same bounds as new pictures.
+A post-action visual check still requires a new picture.
 
 An explicitly interactive client can use Universal HID during the same
 operation. Touches remain serialized and bound to that operation and

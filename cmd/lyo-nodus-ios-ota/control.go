@@ -140,6 +140,12 @@ type controller struct {
 }
 
 func (c *controller) consume(r linkcore.Response) error {
+	if r.Event == "video_confirmed" {
+		if c.native || r.Generation != c.generation {
+			return errors.New("invalid_display_session")
+		}
+		return c.display.confirm(r.Video)
+	}
 	if r.AudioBytes != 0 {
 		if c.audio == nil || len(r.MediaData) == 0 {
 			return errors.New("unexpected_audio")
@@ -262,7 +268,7 @@ func (c *controller) watch(ctx context.Context, out *json.Encoder) error {
 			if ctx.Err() != nil {
 				return nil
 			}
-			if !fresh(sample.screen.Received, time.Now()) {
+			if !sample.screen.fresh() {
 				continue
 			}
 			if !sameText(previous, &sample.screen) {

@@ -161,6 +161,11 @@ func (r *videoReceiver) receive(ctx context.Context, socket net.PacketConn, emit
 	r.started = time.Now()
 	defer func() { r.stats.ElapsedMS = time.Since(r.started).Milliseconds() }()
 	return receiveMedia(ctx, socket, func(raw []byte, sender net.Addr, now time.Time) error {
+		if r.confirm(raw, sender, now) {
+			r.stats.MediaBytes += uint64(len(raw))
+			stats := r.stats
+			return emit(Response{OK: true, Event: "video_confirmed", Video: &stats})
+		}
 		frame, data, err := r.feed(raw, sender, now)
 		if err != nil {
 			return err
@@ -173,9 +178,6 @@ func (r *videoReceiver) receive(ctx context.Context, socket net.PacketConn, emit
 		return nil
 	}, func() error {
 		if err := r.report(); err != nil {
-			return err
-		}
-		if err := r.refreshQuiet(time.Now()); err != nil {
 			return err
 		}
 		r.stats.ElapsedMS = time.Since(r.started).Milliseconds()

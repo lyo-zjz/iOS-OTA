@@ -101,6 +101,13 @@ socket.onmessage = event => {
   if (typeof event.data !== "string") { paint(event.data).catch(stop); return; }
   const msg = JSON.parse(event.data);
   if (msg.ready) { audio = msg.audio; get("composer").hidden = !msg.clipboard; return; }
+  if (msg.confirmed) {
+    if (frame === msg.confirmed) {
+      seenAt = performance.now();
+      status("Live", true);
+    }
+    return;
+  }
   const isReading = msg.id === reading?.id;
   const request = isReading ? reading : pending;
   if (!request || msg.id !== request.id) { stop(); return; }

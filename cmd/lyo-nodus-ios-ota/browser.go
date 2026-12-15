@@ -276,6 +276,12 @@ func (c *controller) liveView(parent context.Context, ws *websocket.Conn) error 
 			}
 			if shown != nil && shown.Frame == sample.screen.Frame {
 				sample.release()
+				if sample.screen.Confirmed.After(shown.Confirmed) {
+					shown = &sample.screen
+					if send(websocket.JSON, map[string]uint64{"confirmed": shown.Frame}) != nil {
+						return nil
+					}
+				}
 				continue
 			}
 			data, err := sample.jpeg()

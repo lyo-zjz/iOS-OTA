@@ -40,6 +40,7 @@ type element struct {
 }
 
 type observation struct {
+	Confirmed  time.Time `json:"confirmed_at,omitzero"`
 	Source     string    `json:"source"`
 	Generation uint64    `json:"generation"`
 	Frame      uint64    `json:"frame,omitempty"`
@@ -96,6 +97,11 @@ func (o *observation) unique(q selector) (element, error) {
 
 func (b rect) center() []float64 { return []float64{b[0] + b[2]/2, b[1] + b[3]/2} }
 
+func (o *observation) fresh() bool {
+	now := time.Now()
+	return fresh(o.Received, now) || fresh(o.Confirmed, now)
+}
+
 func fresh(at, now time.Time) bool {
 	age := now.Sub(at)
 	return age >= 0 && age <= 2*time.Second
@@ -142,7 +148,7 @@ func (c *controller) unchanged(o *observation, target rect) bool {
 		return false
 	}
 	defer s.release()
-	return fresh(o.Received, time.Now()) && o.sameScreen(&s.screen) &&
+	return o.fresh() && o.sameScreen(&s.screen) &&
 		(target == rect{} || !o.grid.changed(&s.screen.grid, target))
 }
 
@@ -172,7 +178,7 @@ func (c *controller) observe(ctx context.Context, after time.Time) (*observation
 		if ctx.Err() != nil {
 			return nil, errTimeout
 		}
-		if !fresh(s.screen.Received, time.Now()) {
+		if !s.screen.fresh() {
 			after = s.screen.Received
 			continue
 		}

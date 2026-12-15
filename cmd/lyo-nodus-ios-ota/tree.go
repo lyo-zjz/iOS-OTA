@@ -93,6 +93,7 @@ func readTree(tree *linkcore.ControlTree, first, current *observation) (*observa
 func nativeItems(tree *linkcore.ControlTree, result observation) *observation {
 	result.Source = "accessibility"
 	result.Received = tree.Received
+	result.Confirmed = time.Time{}
 	result.Items = make([]element, 0, len(tree.Nodes))
 	for _, n := range tree.Nodes {
 		result.Items = append(result.Items, element{Index: n.Index, Parent: n.Parent,
