@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.4.2 · 2026-12-15
+Revision 2.5.0 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -116,6 +116,33 @@ integer ID per request. The interactive client accepts up to 4096 requests
 and 64 KiB per request. It emits a `ready` notification on the first
 decoded frame. The terminal can contain private screen contents. Pipe it
 only to a trusted local consumer.
+
+## Local browser
+
+Open a visual session from the paired Mac.
+
+~~~sh
+"$OTA" control --profile "$profile" --web --duration 10m
+~~~
+
+Open the private URL printed to your terminal in a browser on that Mac.
+Do not log or share it. One tab can claim the session. The viewer removes
+the key from its location before connecting. Stop, closing the tab,
+loss of the connection or the time limit ends the session. A reload needs
+a new session. There is no daemon web listener.
+
+Tap or drag on the live display, use Home or the volume controls, and
+inspect the current screen using Text or Controls. The inspector refreshes
+only on request. Its results do not become reusable touch coordinates.
+With `--clipboard`, Insert pastes plain text at the current verified
+insertion point. It does not press Return. No clipboard reading, frame
+export or Mac command execution is exposed to the browser. Keep the
+terminal interface for scripted actions with postconditions.
+
+The viewer shows the latest available portrait frame and the time to
+receive an action receipt on this Mac. One frame can be in transit.
+Late pictures are skipped. Input on an old or changed screen is refused.
+An acknowledgement alone does not establish an app-side result.
 
 ## Independent native control
 

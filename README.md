@@ -10,9 +10,10 @@ In one physical-device demo an agent installed Instagram from the App Store over
 
 ## What the bridge provides
 
-In 2.0.0, [Control](docs/control.md) gives the Mac a command loop with live
-text recognition and action verification. Compare session IDs across network
-changes to distinguish a surviving connection from a new one.
+[Control](docs/control.md) runs on your Mac. Interact with a [live browser
+view](docs/control.md#local-browser), inspect accessible controls without
+video, or use Vision to read the screen and verify actions. Compare session
+IDs across network changes to distinguish a surviving connection from a new one.
 
 | Capability | What comes back from the phone |
 | --- | --- |
@@ -113,7 +114,7 @@ For development, run `./scripts/test.sh` on an Apple-silicon Mac. It checks the 
 
 ## 中文
 
-2.0.0 的 [Control](docs/control.md) 在 Mac 上运行命令、识别画面并核对操作结果。
+[Control](docs/control.md) 在 Mac 上运行命令，可在[本机浏览器](docs/control.md#local-browser)操作手机、直接读取控件，或用 Vision 识别画面并核对操作结果。
 跨网时可比较前后两次的会话 ID，确认手机继续使用原来的连接。
 
 [Video](docs/remote-capture.md#video) 按需接收 iPhone 的原生画面流。使用 `--preview` 在 Mac 上查看和操作，使用 `--control` 在终端读取当前帧和发送手势。使用麦克风或相机前请先结束画面共享。

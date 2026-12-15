@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.0.3`
+Document revision: `2.1.0`
 
 Revised: `2026-12-15`
 
@@ -29,6 +29,15 @@ Control reuses inner connections within the active input operation.
 The owner reads fresh application state before each named action. It
 never reuses an old element rectangle. Keyboard registration is bounded
 by that same operation. Idle operation has no keyboard or AX traffic.
+
+An optional Control viewer listens on an ephemeral IPv4 loopback port
+in the requesting process. An exact Host and Origin and a single-use
+random key in the first WebSocket message identify one local tab. Never
+send the key in the HTTP path or keep browser-side session state. Only
+embedded static resources and a limited set of typed Control requests
+are available. One acknowledged image, one outgoing image and one input
+can be active. Slow inspection must not pause video decoding. Closing
+the viewer ends the operation and leaves the outer tunnel alone.
 
 ## Video
 
