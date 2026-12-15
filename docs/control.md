@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.2.0 · 2026-12-15
+Revision 2.2.1 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -209,6 +209,16 @@ fixture is absent before installing it. Exercise identification, reordered
 controls, timing and disposable multilingual text in this target only.
 Do not enter anything into the secure field. Remove the fixture at the end.
 This target is not part of the bridge or its installation.
+
+### Chat rehearsal
+
+Control Fixture 1.1.0 (2) has a disposable composer. Its Send control
+only appends text in local memory. Use `draft` to select the ordinary
+field. Type a unique message, check the echo and enabled `send` control,
+tap it once, then check for the new message, one increment in the local
+count and a cleared draft. Repeated text or an interrupted result needs
+inspection before taking any new action. The fixture has no real recipient
+or social account. An input test never authorizes live messaging.
 
 ## Integration references
 

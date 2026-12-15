@@ -6,6 +6,7 @@ struct ControlFixture: App {
     @State private var swapped = false
     @State private var selection = "Ready"
     @State private var draft = ""
+    @State private var messages: [String] = []
     @State private var password = ""
     @State private var route = "Checking"
     @State private var count = 0
@@ -26,13 +27,32 @@ struct ControlFixture: App {
                         .accessibilityIdentifier(title.lowercased())
                     }
                 }
-                Section("Input") {
-                    TextField("Draft", text: $draft)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                        .accessibilityIdentifier("draft")
+                Section("Local Chat") {
+                    ForEach(messages.enumerated(), id: \.offset) { index, message in
+                        Text(message)
+                            .accessibilityIdentifier("message-\(index + 1)")
+                    }
+                    HStack {
+                        TextField("Draft", text: $draft)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                            .accessibilityIdentifier("draft")
+                        Button("Send", systemImage: "arrow.up.circle.fill") {
+                            messages.append(draft)
+                            draft = ""
+                        }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .font(.title2)
+                        .accessibilityIdentifier("send")
+                        .disabled(draft.isEmpty)
+                    }
                     Text(draft.isEmpty ? "Empty" : draft)
                         .accessibilityIdentifier("echo")
+                    Text("Sent \(messages.count)")
+                        .accessibilityIdentifier("sent-count")
+                }
+                Section {
                     SecureField("Protected", text: $password)
                         .accessibilityIdentifier("protected")
                 }
