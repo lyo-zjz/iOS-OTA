@@ -24,7 +24,8 @@ type Request struct {
 }
 
 type Response struct {
-	Tree *ControlTree `json:"tree,omitempty"`
+	Input *InputResult `json:"input,omitempty"`
+	Tree  *ControlTree `json:"tree,omitempty"`
 	*Continuity
 	Services      *Services          `json:"services,omitempty"`
 	DaemonVersion string             `json:"daemon_version,omitempty"`

@@ -255,6 +255,8 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 			return nil, errors.New("frame_export_failed")
 		}
 		return map[string]any{"frame": f, "image_bytes": n}, nil
+	case "key", "button", "type", "clipboard.read", "clipboard.write":
+		return c.input(ctx, r)
 	case "tap", "swipe":
 		return c.perform(ctx, r)
 	default:
@@ -263,6 +265,7 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 }
 
 type actionResult struct {
+	Restored *bool                  `json:"clipboard_restored,omitempty"`
 	Outcome  string                 `json:"outcome"`
 	Sent     *bool                  `json:"sent"`
 	Verified bool                   `json:"verified"`
@@ -378,15 +381,69 @@ func (c *controller) send(ctx context.Context, a linkcore.VideoAction, expect *s
 	}
 	result.Sent = new(true)
 	result.Reason = ""
+	return c.verify(ctx, result, expect, timeout, *result.Receipt.ReleasedAt), nil
+}
+
+func (c *controller) verify(ctx context.Context, result actionResult, expect *selector, timeout time.Duration, at time.Time) actionResult {
 	if expect == nil {
 		result.Outcome = "sent"
-		return result, nil
+		return result
 	}
-	observed, err := c.wait(ctx, *expect, *result.Receipt.ReleasedAt, timeout)
+	observed, err := c.wait(ctx, *expect, at, timeout)
 	if err != nil {
 		result.Reason = err.Error()
-		return result, nil
+		return result
 	}
 	result.Outcome, result.Verified, result.Evidence = "done", true, observed
-	return result, nil
+	return result
+}
+
+func (c *controller) input(ctx context.Context, r rpcRequest) (any, error) {
+	var p struct {
+		Name       string `json:"name,omitempty"`
+		Value      string `json:"value,omitempty"`
+		Identifier string `json:"identifier,omitempty"`
+		actionCheck
+	}
+	if !strictObject(r.Params, &p) {
+		return nil, errParams
+	}
+	if !c.clipboard && (r.Method == "type" || r.Method == "clipboard.read" || r.Method == "clipboard.write") {
+		return nil, errors.New("clipboard_disabled")
+	}
+	a := linkcore.VideoAction{Action: r.Method, Name: p.Name, Value: p.Value, Identifier: p.Identifier}
+	timeout, err := p.duration()
+	if !a.ValidInput(c.clipboard) || err != nil || p.Expect == nil && p.Timeout != 0 {
+		return nil, errParams
+	}
+	if p.Expect != nil {
+		if !p.Expect.valid() || r.Method == "clipboard.read" || r.Method == "clipboard.write" {
+			return nil, errParams
+		}
+		before, err := c.query(ctx, *p.Expect, time.Time{})
+		if err != nil {
+			return nil, err
+		}
+		if len(before.find(*p.Expect)) > 0 {
+			return nil, errors.New("already_visible")
+		}
+	}
+	reply, err := c.exchange(ctx, a)
+	if reply.Input == nil {
+		return actionResult{Outcome: "unknown", Reason: "receipt_unavailable"}, nil
+	}
+	result := reply.Input
+	if err != nil {
+		if result.Outcome == "not_sent" && result.Restored == nil {
+			return nil, err
+		}
+		return actionResult{Outcome: result.Outcome, Reason: reply.ErrorCode, Restored: result.Restored}, nil
+	}
+	if result.Text != nil || r.Method == "clipboard.write" {
+		return result, nil
+	}
+	if result.At.IsZero() {
+		return actionResult{Outcome: "unknown", Reason: "receipt_unavailable"}, nil
+	}
+	return c.verify(ctx, actionResult{Outcome: "unknown", Sent: new(true), Restored: result.Restored}, p.Expect, timeout, result.At), nil
 }

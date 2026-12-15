@@ -15,6 +15,7 @@ import (
 )
 
 type controlOptions struct {
+	clipboard                        bool
 	profile                          string
 	duration                         time.Duration
 	check, read, watch, tree, native bool
@@ -26,6 +27,7 @@ func parseControl(args []string) (controlOptions, error) {
 	f.StringVar(&o.profile, "profile", "", "owner-only iOS OTA profile")
 	f.DurationVar(&o.duration, "duration", 5*time.Minute, "maximum session length, 1s to 30m")
 	f.BoolVar(&o.check, "check", false, "check authenticated service discovery without reading the screen")
+	f.BoolVar(&o.clipboard, "clipboard", false, "allow explicit Unicode paste and clipboard requests")
 	f.BoolVar(&o.native, "native", false, "use direct controls without a display stream")
 	f.BoolVar(&o.tree, "tree", false, "inspect accessibility without starting screen sharing")
 	f.BoolVar(&o.read, "read", false, "read the screen once using Vision on the Mac")
@@ -42,7 +44,7 @@ func parseControl(args []string) (controlOptions, error) {
 			modes++
 		}
 	}
-	if f.NArg() != 0 || modes > 1 || (o.check || o.tree) && f.NFlag() != 2 ||
+	if f.NArg() != 0 || o.clipboard && (o.watch || o.check || o.tree || o.read) || modes > 1 || (o.check || o.tree) && f.NFlag() != 2 ||
 		o.duration < time.Second || o.duration > 30*time.Minute || o.duration%time.Second != 0 {
 		return o, errors.New("choose one Control mode and 1 to 1800 whole seconds")
 	}
@@ -100,6 +102,7 @@ func control(args []string) error {
 // Exactly one consumer owns commands. The video reader never waits on
 // recognition, stdin, the user's stdout or a verification timer.
 type controller struct {
+	clipboard  bool
 	native     bool
 	sessionID  string
 	display    videoDisplay
@@ -153,9 +156,9 @@ func (c *controller) consume(r linkcore.Response) error {
 func runControl(parent context.Context, o controlOptions, input io.Reader, output io.Writer) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	c := &controller{native: o.native, abort: cancel, ready: make(chan struct{}), actions: make(chan linkcore.VideoAction), receipts: make(chan linkcore.Response, 1)}
+	c := &controller{clipboard: o.clipboard, native: o.native, abort: cancel, ready: make(chan struct{}), actions: make(chan linkcore.VideoAction), receipts: make(chan linkcore.Response, 1)}
 	defer c.display.close()
-	request := linkcore.VideoRequest{Native: o.native, Seconds: int(o.duration / time.Second), Interactive: !o.read && !o.watch, Control: !o.read && !o.watch}
+	request := linkcore.VideoRequest{Clipboard: o.clipboard, Native: o.native, Seconds: int(o.duration / time.Second), Interactive: !o.read && !o.watch, Control: !o.read && !o.watch}
 	stream := make(chan error, 1)
 	go func() {
 		err := linkcore.CallVideo(ctx, o.profile, request, c.actions, c.consume)

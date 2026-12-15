@@ -14,6 +14,7 @@ import (
 )
 
 type VideoRequest struct {
+	Clipboard   bool `json:"clipboard,omitempty"`
 	Native      bool `json:"native,omitempty"`
 	Control     bool `json:"control,omitempty"`
 	Check       bool `json:"check,omitempty"`
@@ -22,7 +23,7 @@ type VideoRequest struct {
 }
 
 func validateVideo(r *VideoRequest) error {
-	if r == nil || r.Native && !r.Control || r.Control && !r.Interactive || r.Check && (r.Interactive || r.Seconds != 0) ||
+	if r == nil || (r.Clipboard || r.Native) && !r.Control || r.Control && !r.Interactive || r.Check && (r.Interactive || r.Seconds != 0) ||
 		!r.Check && (r.Seconds < 1 || r.Seconds > 1800) {
 		return coded("video_request_invalid", "use a service check or a duration of 1 to 1800 seconds", nil)
 	}
@@ -31,6 +32,9 @@ func validateVideo(r *VideoRequest) error {
 
 // No path, HID device identifier or arbitrary service payload crosses this boundary.
 type VideoAction struct {
+	Identifier string    `json:"identifier,omitempty"`
+	Name       string    `json:"name,omitempty"`
+	Value      string    `json:"value,omitempty"`
 	Action     string    `json:"action"`
 	Point      []float64 `json:"point,omitempty"`
 	From       []float64 `json:"from,omitempty"`
@@ -39,13 +43,21 @@ type VideoAction struct {
 }
 
 func (a VideoAction) Validate() error {
+	if a.Identifier != "" || a.Name != "" || a.Value != "" {
+		return errInvalidInput
+	}
 	_, err := a.gesture()
 	return err
 }
 
 func (a VideoAction) validateFor(r VideoRequest) error {
-	if r.Control && a.Action == "tree" && a.Point == nil && a.From == nil && a.To == nil && a.DurationMS == 0 {
-		return nil
+	if r.Control && a.Point == nil && a.From == nil && a.To == nil && a.DurationMS == 0 {
+		if a.Action == "tree" && a.Name == "" && a.Identifier == "" && a.Value == "" {
+			return nil
+		}
+		if a.ValidInput(r.Clipboard) {
+			return nil
+		}
 	}
 	return a.Validate()
 }
@@ -117,7 +129,7 @@ func (d *Daemon) serveVideo(parent context.Context, c net.Conn, in io.Reader, r 
 	input := make(chan VideoAction, 1)
 	go func() {
 		lines := bufio.NewScanner(in)
-		lines.Buffer(make([]byte, 2048), 2048)
+		lines.Buffer(make([]byte, 2048), 65536)
 		for lines.Scan() {
 			line := bytes.TrimSpace(lines.Bytes())
 			if len(line) == 0 {
@@ -126,7 +138,7 @@ func (d *Daemon) serveVideo(parent context.Context, c net.Conn, in io.Reader, r 
 			var action VideoAction
 			decoder := json.NewDecoder(bytes.NewReader(line))
 			decoder.DisallowUnknownFields()
-			if bytes.Contains(line, []byte("null")) || decoder.Decode(&action) != nil || decoder.Decode(new(any)) != io.EOF {
+			if decoder.Decode(&action) != nil || !validInputJSON(line) || decoder.Decode(new(any)) != io.EOF {
 				end(coded("video_input_invalid", "malformed video input", nil))
 				return
 			}

@@ -1,9 +1,14 @@
 package linkcore
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"github.com/danielpaulus/go-ios/ios/hid"
+	"io"
 	"time"
+	"unicode/utf8"
 
 	"github.com/danielpaulus/go-ios/ios"
 )
@@ -45,6 +50,12 @@ func runInput(ctx context.Context, device ios.DeviceEntry, native bool, input <-
 				}
 				continue
 			}
+			if action.Action != "tap" && action.Action != "swipe" {
+				if e := emit(deviceInput(ctx, device, action)); e != nil {
+					return e
+				}
+				continue
+			}
 			gesture, err := action.gesture()
 			if err != nil {
 				return err
@@ -58,4 +69,84 @@ func runInput(ctx context.Context, device ios.DeviceEntry, native bool, input <-
 			}
 		}
 	}
+}
+
+var errInvalidInput = coded("invalid_input", "unsupported device input", nil)
+
+type InputResult struct {
+	Outcome  string    `json:"outcome"`
+	At       time.Time `json:"at,omitzero"`
+	Restored *bool     `json:"clipboard_restored,omitempty"`
+	Text     *string   `json:"text,omitempty"`
+}
+
+var buttons = map[string]hid.Button{
+	"home": hid.ButtonHome, "lock": hid.ButtonLock, "camera": hid.ButtonCameraControl,
+	"volume-up": hid.ButtonVolumeUp, "volume-down": hid.ButtonVolumeDown, "action": hid.ButtonAction,
+}
+
+func validInputJSON(line []byte) bool {
+	if !utf8.Valid(line) {
+		return false
+	}
+	if !bytes.Contains(line, []byte("null")) {
+		return true
+	}
+	// A string can contain "null", a coordinate or field cannot be null.
+	d := json.NewDecoder(bytes.NewReader(line))
+	for {
+		token, err := d.Token()
+		if err != nil {
+			return errors.Is(err, io.EOF)
+		}
+		if token == nil {
+			return false
+		}
+	}
+}
+
+func (a VideoAction) ValidInput(clipboard bool) bool {
+	if a.Point != nil || a.From != nil || a.To != nil || a.DurationMS != 0 || len(a.Identifier) > 1024 {
+		return false
+	}
+	textOK := len(a.Value) > 0 && len(a.Value) <= maxInputBytes && utf8.ValidString(a.Value)
+	switch a.Action {
+	case "button":
+		_, ok := buttons[a.Name]
+		return ok && a.Value == "" && a.Identifier == ""
+	case "key":
+		_, ok := keyboardKey(a.Name)
+		return ok && a.Value == ""
+	case "type":
+		return clipboard && a.Name == "" && textOK
+	case "clipboard.read":
+		return clipboard && a.Name == "" && a.Value == "" && a.Identifier == ""
+	case "clipboard.write":
+		return clipboard && a.Name == "" && a.Identifier == "" && textOK
+	}
+	return false
+}
+
+func deviceInput(ctx context.Context, device ios.DeviceEntry, action VideoAction) Response {
+	result := &InputResult{Outcome: "not_sent"}
+	var err error
+	switch action.Action {
+	case "button":
+		buttonCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+		defer stop()
+		result.Outcome = "unknown"
+		if e := hid.PressButtonContext(buttonCtx, device, buttons[action.Name]); e != nil {
+			err = coded("button_failed", "check the screen before requesting another button press", e)
+		} else {
+			result.Outcome = "sent"
+			result.At = time.Now().UTC()
+		}
+	case "type", "key":
+		err = sendKeyboard(ctx, device, action, result)
+	case "clipboard.read", "clipboard.write":
+		err = withClipboard(ctx, device, action, result, nil)
+	default:
+		err = errInvalidInput
+	}
+	return Response{Event: "control_reply", OK: err == nil, ErrorCode: errorCode(err), Input: result}
 }
