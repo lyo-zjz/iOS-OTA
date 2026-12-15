@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.0.2`
+Document revision: `2.0.3`
 
 Revised: `2026-12-15`
 
@@ -24,6 +24,11 @@ connections bounded by the input session. Keyboard reports remain local
 to the verified HID service. Only typed operations cross the owner socket.
 Canceling a request releases input and gives a started clipboard transaction
 a short cleanup window. No fresh tunnel is opened to complete an action.
+
+Control reuses inner connections within the active input operation.
+The owner reads fresh application state before each named action. It
+never reuses an old element rectangle. Keyboard registration is bounded
+by that same operation. Idle operation has no keyboard or AX traffic.
 
 ## Video
 

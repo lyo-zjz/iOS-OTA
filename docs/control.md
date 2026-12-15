@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.3.0 · 2026-12-15
+Revision 2.4.0 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -153,8 +153,10 @@ case-sensitive. Labels use the same exact text rules as Vision. For example,
 {"jsonrpc":"2.0","id":5,"method":"find","params":{"label":"Voice","role":"button"}}
 ~~~
 
-A read queries the frontmost application through a short-lived accessibility
-connection on the current authenticated tunnel. Resolve the display in
+An interactive session reuses the display metadata and accessibility
+connections until it closes. A one-shot query releases them on return.
+Every read still requests a fresh snapshot. Closing either channel
+invalidates its outstanding request. No response can transfer to a new one. Resolve the display in
 logical points. Ask the phone which application owns a point in its content
 area, obtain its current root, request a bounded descendant snapshot and
 check that the same application still owns that point. Match replies to the
@@ -173,9 +175,13 @@ UI tests remain the authority for application assertions.
 ## Keys, buttons and clipboard
 
 Add `--clipboard` to a Control session only when the operator needs text
-transfer. Clipboard access is off otherwise. Plain typing and key presses
-are separate from submission. No keyboard, clipboard polling or button
-channel remains when the input operation ends.
+transfer. Clipboard access is off otherwise. Use `--keyboard` to attach the phone's temporary hardware keyboard at
+session start when typing is expected. Otherwise a first key or paste
+attaches it. This can hide the on-screen keyboard. Control reuses the
+attachment for subsequent keys, checks current focus before each write
+and releases the keyboard on exit. No background clipboard polling or
+keyboard survives a session. Text entry and submission remain separate.
+Allow the first key to finish attachment before measuring sustained rates.
 
 | Method | Required parameters | Scope |
 | --- | --- | --- |
