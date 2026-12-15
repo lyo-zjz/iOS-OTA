@@ -1,0 +1,190 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"math"
+	"strings"
+	"time"
+)
+
+const (
+	cols = 96
+	rows = 192
+)
+
+var (
+	errStale     = errors.New("stale_screen")
+	errVision    = errors.New("recognition_failed")
+	errAmbiguous = errors.New("ambiguous_target")
+	errMissing   = errors.New("target_missing")
+	errParams    = errors.New("invalid_params")
+	errTimeout   = errors.New("observation_timeout")
+)
+
+type grid [cols * rows]byte
+type rect [4]float64
+
+type element struct {
+	Text       string  `json:"text"`
+	Bounds     rect    `json:"bounds"`
+	Confidence float64 `json:"confidence,omitempty"`
+}
+
+type observation struct {
+	Source     string    `json:"source"`
+	Generation uint64    `json:"generation"`
+	Frame      uint64    `json:"frame"`
+	Received   time.Time `json:"received_at"`
+	Width      int       `json:"width"`
+	Height     int       `json:"height"`
+	Items      []element `json:"items"`
+	grid       grid
+}
+
+type selector struct {
+	Text string `json:"text,omitempty"`
+}
+
+func normalized(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+func (q selector) valid() bool {
+	return len(q.Text) <= 1024 && normalized(q.Text) != ""
+}
+
+func (o *observation) find(q selector) []element {
+	name := normalized(q.Text)
+	found := make([]element, 0)
+	for _, item := range o.Items {
+		if strings.EqualFold(normalized(item.Text), name) {
+			found = append(found, item)
+		}
+	}
+	return found
+}
+
+func (o *observation) unique(q selector) (element, error) {
+	found := o.find(q)
+	if len(found) == 0 {
+		return element{}, errMissing
+	}
+	if len(found) != 1 {
+		return element{}, errAmbiguous
+	}
+	return found[0], nil
+}
+
+func (b rect) center() []float64 { return []float64{b[0] + b[2]/2, b[1] + b[3]/2} }
+
+func fresh(at, now time.Time) bool {
+	age := now.Sub(at)
+	return age >= 0 && age <= 2*time.Second
+}
+
+// A changed screen or a changed target invalidates the coordinates. Compare
+// the full screen and the target separately so even a single reordered row
+// can prevent dispatch. Ignore small compression differences.
+func (g *grid) changed(h *grid, box rect) bool {
+	x0 := max(0, int(math.Floor(box[0]*cols))-1)
+	y0 := max(0, int(math.Floor(box[1]*rows))-1)
+	x1 := min(cols, int(math.Ceil((box[0]+box[2])*cols))+1)
+	y1 := min(rows, int(math.Ceil((box[1]+box[3])*rows))+1)
+	if x0 >= x1 || y0 >= y1 {
+		return true
+	}
+	limit := max(2, (x1-x0)*(y1-y0)/80)
+	for y := y0; y < y1; y++ {
+		for x := x0; x < x1; x++ {
+			i := y*cols + x
+			d := int(g[i]) - int(h[i])
+			if d > 16 || d < -16 {
+				limit--
+				if limit == 0 {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func (o *observation) sameScreen(next *observation) bool {
+	return o.Generation == next.Generation && o.Width == next.Width && o.Height == next.Height &&
+		o.Frame <= next.Frame && !o.grid.changed(&next.grid, rect{0, 0, 1, 1})
+}
+
+func (c *controller) unchanged(o *observation, target rect) bool {
+	s, err := c.display.sample(c.generation)
+	if err != nil {
+		return false
+	}
+	defer s.release()
+	return fresh(o.Received, time.Now()) && o.sameScreen(&s.screen) &&
+		(target == rect{} || !o.grid.changed(&s.screen.grid, target))
+}
+
+// The command loop and watch read the same latest decoded image. Vision never
+// runs on the RTP reader and the active pass owns exactly one retained buffer.
+func (c *controller) observe(ctx context.Context, after time.Time) (*observation, error) {
+	for {
+		if ctx.Err() != nil {
+			return nil, errTimeout
+		}
+		s, err := c.display.sample(c.generation)
+		if err != nil {
+			return nil, err
+		}
+		if !s.screen.Received.After(after) {
+			s.release()
+			if !delay(ctx, 35*time.Millisecond) {
+				return nil, errTimeout
+			}
+			continue
+		}
+		err = s.recognize()
+		s.release()
+		if err != nil {
+			return nil, err
+		}
+		if ctx.Err() != nil {
+			return nil, errTimeout
+		}
+		if !fresh(s.screen.Received, time.Now()) {
+			after = s.screen.Received
+			continue
+		}
+		return &s.screen, nil
+	}
+}
+
+func delay(ctx context.Context, duration time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(duration):
+		return true
+	}
+}
+
+func (c *controller) wait(ctx context.Context, q selector, after time.Time, timeout time.Duration) (*observation, error) {
+	ctx, stop := context.WithTimeout(ctx, timeout)
+	defer stop()
+	for {
+		o, err := c.observe(ctx, after)
+		if err != nil {
+			return nil, err
+		}
+		el, err := o.unique(q)
+		if err == nil && c.unchanged(o, el.Bounds) {
+			o.Items = []element{el}
+			return o, nil
+		}
+		if err == errAmbiguous {
+			return nil, err
+		}
+		after = o.Received
+		if !delay(ctx, 120*time.Millisecond) {
+			return nil, errTimeout
+		}
+	}
+}

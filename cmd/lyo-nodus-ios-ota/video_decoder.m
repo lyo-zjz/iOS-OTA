@@ -139,6 +139,6 @@ void *video_png(void *buffer, const uint8_t **bytes, size_t *length) {
     }
 }
 
-void video_png_release(void *data) {
+void video_data_release(void *data) {
     CFRelease(data);
 }

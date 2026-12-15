@@ -1,0 +1,375 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"path/filepath"
+	"strconv"
+	"time"
+	"unicode/utf8"
+
+	"github.com/zjz-connect/ios-ota/internal/linkcore"
+)
+
+type rpcRequest struct {
+	Version string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+type rpcError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+	Outcome string `json:"outcome"`
+}
+
+type rpcReply struct {
+	Version string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Result  any             `json:"result,omitempty"`
+	Error   *rpcError       `json:"error,omitempty"`
+}
+
+func requestKey(id json.RawMessage) (string, bool) {
+	if len(id) == 0 || len(id) > 200 {
+		return "", false
+	}
+	if id[0] == '"' {
+		var key string
+		err := json.Unmarshal(id, &key)
+		return "s:" + key, err == nil && key != ""
+	}
+	n, err := strconv.ParseInt(string(id), 10, 64)
+	return strconv.FormatInt(n, 10), err == nil
+}
+
+// Reject unknown keys, duplicate keys and explicit nulls before Go can merge
+// objects or interpret a malformed argument as a default.
+func jsonValue(d *json.Decoder, depth int) error {
+	if depth > 5 {
+		return errParams
+	}
+	token, err := d.Token()
+	if err != nil || token == nil {
+		return errParams
+	}
+	switch token {
+	case json.Delim('{'):
+		seen := map[string]bool{}
+		for d.More() {
+			k, e := d.Token()
+			label, ok := k.(string)
+			if e != nil || !ok || seen[label] || label == "" {
+				return errParams
+			}
+			for _, c := range label {
+				if (c < 'a' || c > 'z') && c != '_' {
+					return errParams
+				}
+			}
+			seen[label] = true
+			if err := jsonValue(d, depth+1); err != nil {
+				return err
+			}
+		}
+	case json.Delim('['):
+		for d.More() {
+			if err := jsonValue(d, depth+1); err != nil {
+				return err
+			}
+		}
+	default:
+		return nil
+	}
+	_, err = d.Token()
+	return err
+}
+
+func strictObject(raw []byte, target any) bool {
+	if len(raw) == 0 {
+		return true
+	}
+	if raw[0] != '{' {
+		return false
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	return d.Decode(target) == nil && d.Decode(new(any)) == io.EOF
+}
+
+func (c *controller) serve(ctx context.Context, in io.Reader, out *json.Encoder) error {
+	ready := map[string]any{"jsonrpc": "2.0", "method": "ready", "params": map[string]any{"generation": c.generation}}
+	if err := out.Encode(ready); err != nil {
+		return err
+	}
+	readerCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	lines := make(chan []byte)
+	readErr := make(chan error, 1)
+	go func() {
+		defer close(lines)
+		scan := bufio.NewScanner(in)
+		scan.Buffer(make([]byte, 4096), 65537)
+		for scan.Scan() {
+			line := bytes.TrimSpace(scan.Bytes())
+			if len(line) == 0 {
+				continue
+			}
+			select {
+			case lines <- bytes.Clone(line):
+			case <-readerCtx.Done():
+				return
+			}
+		}
+		readErr <- scan.Err()
+	}()
+	seen := map[string]bool{}
+	for count := 0; count < 4096; count++ {
+		select {
+		case <-ctx.Done():
+			return nil
+		case line, ok := <-lines:
+			if !ok {
+				return <-readErr
+			}
+			reply, end := c.dispatch(ctx, line, seen)
+			if err := out.Encode(reply); err != nil {
+				return err
+			}
+			if end {
+				return nil
+			}
+		}
+	}
+	return errors.New("request_limit")
+}
+
+var errMethod = errors.New("method_not_found")
+
+func (c *controller) dispatch(ctx context.Context, line []byte, seen map[string]bool) (rpcReply, bool) {
+	reply := rpcReply{Version: "2.0"}
+	var req rpcRequest
+	if !utf8.Valid(line) || !json.Valid(line) {
+		reply.Error = &rpcError{-32700, "parse_error", "not_sent"}
+		return reply, false
+	}
+	if jsonValue(json.NewDecoder(bytes.NewReader(line)), 0) != nil || !strictObject(line, &req) || req.Version != "2.0" || req.Method == "" {
+		reply.Error = &rpcError{-32600, "invalid_request", "not_sent"}
+		return reply, false
+	}
+	key, valid := requestKey(req.ID)
+	if !valid {
+		reply.Error = &rpcError{-32600, "invalid_id", "not_sent"}
+		return reply, false
+	}
+	reply.ID = req.ID
+	if seen[key] {
+		reply.Error = &rpcError{-32600, "duplicate_id", "not_sent"}
+		return reply, false
+	}
+	seen[key] = true
+	result, err := c.execute(ctx, req)
+	if err != nil {
+		code := -32000
+		switch err {
+		case errParams:
+			code = -32602
+		case errMethod:
+			code = -32601
+		}
+		reply.Error = &rpcError{code, err.Error(), "not_sent"}
+		return reply, false
+	}
+	reply.Result = result
+	return reply, req.Method == "stop"
+}
+
+type waitOptions struct {
+	Timeout int `json:"timeout_ms,omitempty"`
+}
+
+func (w waitOptions) duration() (time.Duration, error) {
+	if w.Timeout == 0 {
+		return 5 * time.Second, nil
+	}
+	if w.Timeout < 100 || w.Timeout > 15000 {
+		return 0, errParams
+	}
+	return time.Duration(w.Timeout) * time.Millisecond, nil
+}
+
+func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
+	if ctx.Err() != nil {
+		return nil, errStale
+	}
+	switch r.Method {
+	case "stop", "read":
+		if !strictObject(r.Params, &struct{}{}) {
+			return nil, errParams
+		}
+		if r.Method == "stop" {
+			return true, nil
+		}
+		return c.observe(ctx, time.Time{})
+	case "find", "wait":
+		var p struct {
+			selector
+			waitOptions
+		}
+		if !strictObject(r.Params, &p) || !p.valid() || r.Method == "find" && p.Timeout != 0 {
+			return nil, errParams
+		}
+		if r.Method == "wait" {
+			timeout, err := p.duration()
+			if err != nil {
+				return nil, err
+			}
+			return c.wait(ctx, p.selector, time.Time{}, timeout)
+		}
+		o, err := c.observe(ctx, time.Time{})
+		if err != nil {
+			return nil, err
+		}
+		o.Items = o.find(p.selector)
+		return o, nil
+	case "frame":
+		var p struct {
+			Output string `json:"output"`
+		}
+		if !strictObject(r.Params, &p) || !filepath.IsAbs(p.Output) || filepath.Ext(p.Output) != ".png" {
+			return nil, errParams
+		}
+		f, n, err := c.display.snapshot(p.Output)
+		if err != nil {
+			return nil, errors.New("frame_export_failed")
+		}
+		return map[string]any{"frame": f, "image_bytes": n}, nil
+	case "tap", "swipe":
+		return c.perform(ctx, r)
+	default:
+		return nil, errMethod
+	}
+}
+
+type actionResult struct {
+	Outcome  string                 `json:"outcome"`
+	Sent     *bool                  `json:"sent"`
+	Verified bool                   `json:"verified"`
+	Reason   string                 `json:"reason,omitempty"`
+	Evidence *observation           `json:"evidence,omitempty"`
+	Receipt  *linkcore.SwipeReceipt `json:"receipt,omitempty"`
+}
+
+type actionCheck struct {
+	Expect *selector `json:"expect,omitempty"`
+	waitOptions
+}
+
+func (c *controller) perform(ctx context.Context, r rpcRequest) (any, error) {
+	var check actionCheck
+	var target selector
+	a := linkcore.VideoAction{Action: r.Method}
+	if r.Method == "tap" {
+		var p struct {
+			selector
+			Point []float64 `json:"point,omitempty"`
+			actionCheck
+		}
+		if !strictObject(r.Params, &p) || (p.selector != selector{}) == (p.Point != nil) ||
+			(p.Point == nil && !p.valid()) {
+			return nil, errParams
+		}
+		a.Point = p.Point
+		check = p.actionCheck
+		target = p.selector
+	} else {
+		var p struct {
+			From     []float64 `json:"from"`
+			To       []float64 `json:"to"`
+			Duration int       `json:"duration_ms"`
+			actionCheck
+		}
+		if !strictObject(r.Params, &p) {
+			return nil, errParams
+		}
+		a.From, a.To, a.DurationMS = p.From, p.To, p.Duration
+		check = p.actionCheck
+	}
+	if !target.valid() && a.Validate() != nil {
+		return nil, errParams
+	}
+	timeout, err := check.duration()
+	if err != nil || check.Expect == nil && check.Timeout != 0 || check.Expect != nil && !check.Expect.valid() {
+		return nil, errParams
+	}
+	if target.valid() || check.Expect != nil {
+		before, err := c.observe(ctx, time.Time{})
+		if err != nil {
+			return nil, err
+		}
+		if check.Expect != nil && len(before.find(*check.Expect)) != 0 {
+			return nil, errors.New("already_visible")
+		}
+		var bounds rect
+		if target.valid() {
+			item, err := before.unique(target)
+			if err != nil {
+				return nil, err
+			}
+			if item.Confidence < 0.5 {
+				return nil, errors.New("low_confidence")
+			}
+			bounds = item.Bounds
+			a.Point = bounds.center()
+		}
+		if !c.unchanged(before, bounds) {
+			return nil, errStale
+		}
+	} else {
+		current, err := c.display.sample(c.generation)
+		if err != nil {
+			return nil, err
+		}
+		current.release()
+	}
+	if a.Validate() != nil {
+		return nil, errParams
+	}
+	return c.send(ctx, a, check.Expect, timeout)
+}
+
+func (c *controller) send(ctx context.Context, a linkcore.VideoAction, expect *selector, timeout time.Duration) (any, error) {
+	select {
+	case <-ctx.Done():
+		return nil, errStale
+	case c.actions <- a:
+	}
+	result := actionResult{Outcome: "unknown", Reason: "receipt_unavailable"}
+	select {
+	case <-ctx.Done():
+		return result, nil
+	case r := <-c.receipts:
+		if r.Generation != c.generation || r.Swipe == nil || r.Swipe.ReleasedAt == nil {
+			return result, nil
+		}
+		result.Receipt = r.Swipe
+	}
+	result.Sent = new(true)
+	result.Reason = ""
+	if expect == nil {
+		result.Outcome = "sent"
+		return result, nil
+	}
+	observed, err := c.wait(ctx, *expect, *result.Receipt.ReleasedAt, timeout)
+	if err != nil {
+		result.Reason = err.Error()
+		return result, nil
+	}
+	result.Outcome, result.Verified, result.Evidence = "done", true, observed
+	return result, nil
+}

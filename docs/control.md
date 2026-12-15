@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.0.1 · 2026-12-15
+Revision 2.0.2 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -23,7 +23,9 @@ time it became ready and elapsed time. Compare ID and generation before and afte
 a network change. Generation alone can repeat across daemon launches. A new
 ID means reacquisition. A check refreshes Remote Service Discovery (RSD) and
 validates the phone identity without starting media, reading the screen or
-sending input. An advertised service still needs an actual operation to prove
+sending input. Control first recognizes a fixed local test image in Chinese
+and English. Run this check once after installation to prepare the local
+Vision model. A new executable can incur model compilation time. An advertised service still needs an actual operation to prove
 that it works. A cold pairing listener can coexist with a working session.
 The doctor distinguishes the configured endpoint from an authenticated
 round trip. The network client need not expose the Tailscale command line.

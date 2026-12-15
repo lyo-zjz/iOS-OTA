@@ -51,12 +51,13 @@ func TestVideoCommandScope(t *testing.T) {
 }
 
 // Original 64x128 red-over-blue test bars encoded by VideoToolbox.
+var redBlueFrames = map[string]string{
+	"h264": "AAAACydkAAusVlDBHgQdAAAABCjuPLAAAABeJbggH94I48b+/t+SxgUUOj6fJtTgAAU7c3Vvm00tdLar5SCppsO19BGE2E3IwIPvTAMvI0ABrNpoPdDiexxejASP9ZqYGOZea6rvWg9AMsHeVmIfes1AwnrbLlV/0A==",
+	"hevc": "AAAAGEABDAH//wFgAAADALAAAAMAAAMAPBXAkAAAAB5CAQEBYAAAAwCwAAADAAADADygFCAgcGPiBXuRZUQAAAAHRAHALLwUyQAAAEgoAa8xC7RO6msTf/0w6/v++HovLJlwTdu0Labv36AUd2pHaJEJFX+CMb5s2Abjt3/vgQvf7r/VIGt/wY/cpaCAAtdB5zsE6YA=",
+}
+
 func TestVideoDecodeAndLocalFrame(t *testing.T) {
-	fixtures := map[string]string{
-		"h264": "AAAACydkAAusVlDBHgQdAAAABCjuPLAAAABeJbggH94I48b+/t+SxgUUOj6fJtTgAAU7c3Vvm00tdLar5SCppsO19BGE2E3IwIPvTAMvI0ABrNpoPdDiexxejASP9ZqYGOZea6rvWg9AMsHeVmIfes1AwnrbLlV/0A==",
-		"hevc": "AAAAGEABDAH//wFgAAADALAAAAMAAAMAPBXAkAAAAB5CAQEBYAAAAwCwAAADAAADADygFCAgcGPiBXuRZUQAAAAHRAHALLwUyQAAAEgoAa8xC7RO6msTf/0w6/v++HovLJlwTdu0Labv36AUd2pHaJEJFX+CMb5s2Abjt3/vgQvf7r/VIGt/wY/cpaCAAtdB5zsE6YA=",
-	}
-	for codec, encoded := range fixtures {
+	for codec, encoded := range redBlueFrames {
 		t.Run(codec, func(t *testing.T) {
 			var display videoDisplay
 			defer display.close()

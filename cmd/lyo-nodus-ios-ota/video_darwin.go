@@ -94,7 +94,7 @@ func (v *videoDisplay) snapshot(path string) (linkcore.VideoFrame, int, error) {
 	if png == nil {
 		return frame, 0, errors.New("could not encode the selected video frame")
 	}
-	defer C.video_png_release(png)
+	defer C.video_data_release(png)
 	_, _, err := linkcore.SaveScreenshot(path, unsafe.Slice((*byte)(unsafe.Pointer(ptr)), int(size)))
 	return frame, int(size), err
 }

@@ -1,0 +1,222 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"io"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/zjz-connect/ios-ota/internal/linkcore"
+)
+
+type controlOptions struct {
+	profile            string
+	duration           time.Duration
+	check, read, watch bool
+}
+
+func parseControl(args []string) (controlOptions, error) {
+	var o controlOptions
+	f := flag.NewFlagSet("control", flag.ContinueOnError)
+	f.StringVar(&o.profile, "profile", "", "owner-only iOS OTA profile")
+	f.DurationVar(&o.duration, "duration", 5*time.Minute, "maximum session length, 1s to 30m")
+	f.BoolVar(&o.check, "check", false, "check authenticated service discovery without reading the screen")
+	f.BoolVar(&o.read, "read", false, "read the screen once using Vision on the Mac")
+	f.BoolVar(&o.watch, "watch", false, "report changes to on-screen text until the session ends")
+	if err := f.Parse(args); err != nil {
+		return o, err
+	}
+	if err := required(o.profile, "--profile"); err != nil {
+		return o, err
+	}
+	modes := 0
+	for _, m := range []bool{o.check, o.watch, o.read} {
+		if m {
+			modes++
+		}
+	}
+	if f.NArg() != 0 || modes > 1 || o.check && f.NFlag() != 2 ||
+		o.duration < time.Second || o.duration > 30*time.Minute || o.duration%time.Second != 0 {
+		return o, errors.New("choose one Control mode and 1 to 1800 whole seconds")
+	}
+	return o, nil
+}
+
+func control(args []string) error {
+	o, err := parseControl(args)
+	if err != nil {
+		return err
+	}
+	if _, err = linkcore.LoadConfig(o.profile); err != nil {
+		return err
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	if o.check {
+		start := time.Now()
+		if err := checkVision(); err != nil {
+			return &linkcore.CodedError{Code: "recognition_failed", Message: "Vision did not read the local bilingual test image"}
+		}
+		elapsed := time.Since(start).Milliseconds()
+		ctx, stop := context.WithTimeout(ctx, 10*time.Second)
+		defer stop()
+		return linkcore.Call(ctx, o.profile, linkcore.Request{Command: "services"}, func(r linkcore.Response) {
+			if r.OK {
+				emit(struct {
+					linkcore.Response
+					RecognitionMS int64 `json:"recognition_check_ms"`
+				}{r, elapsed})
+			}
+		})
+	}
+	err = runControl(ctx, o, os.Stdin, os.Stdout)
+	if err == nil {
+		return nil
+	}
+	var coded *linkcore.CodedError
+	if errors.As(err, &coded) {
+		return err
+	}
+	switch err {
+	case errVision, errStale, errTimeout:
+		return &linkcore.CodedError{Code: err.Error(), Message: "no current screen reading was available"}
+	}
+	return &linkcore.CodedError{Code: "control_failed", Message: err.Error()}
+}
+
+// Exactly one consumer owns commands. The video reader never waits on
+// recognition, stdin, the user's stdout or a verification timer.
+type controller struct {
+	display    videoDisplay
+	generation uint64
+	actions    chan linkcore.VideoAction
+	receipts   chan linkcore.Response
+	ready      chan struct{}
+}
+
+func (c *controller) consume(r linkcore.Response) error {
+	if r.Frame != nil {
+		w, h, err := c.display.decode(*r.Frame, r.FrameData)
+		if err != nil {
+			return errors.New("video_decode_failed")
+		}
+		if w <= 0 || h <= w || r.Generation == 0 {
+			return errors.New("portrait_screen_required")
+		}
+		if c.generation == 0 {
+			c.generation = r.Generation
+			close(c.ready)
+		}
+	}
+	if r.Event == "video_gesture" {
+		select {
+		case c.receipts <- r:
+		default:
+			return errors.New("unexpected_input_receipt")
+		}
+	}
+	return nil
+}
+
+func runControl(parent context.Context, o controlOptions, input io.Reader, output io.Writer) error {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	c := &controller{ready: make(chan struct{}), actions: make(chan linkcore.VideoAction), receipts: make(chan linkcore.Response, 1)}
+	defer c.display.close()
+	request := linkcore.VideoRequest{Seconds: int(o.duration / time.Second), Interactive: !o.read && !o.watch}
+	stream := make(chan error, 1)
+	go func() {
+		err := linkcore.CallVideo(ctx, o.profile, request, c.actions, c.consume)
+		stream <- err
+		cancel()
+	}()
+	out := json.NewEncoder(output)
+	var err error
+	select {
+	case <-c.ready:
+		switch {
+		case o.read:
+			var screen *observation
+			screen, err = c.observe(ctx, time.Time{})
+			if err == nil {
+				err = out.Encode(screen)
+			}
+		case o.watch:
+			err = c.watch(ctx, out)
+		default:
+			err = c.serve(ctx, input, out)
+		}
+	case <-ctx.Done():
+		if parent.Err() == nil {
+			err = errors.New("no_decoded_frame")
+		}
+	}
+	cancel()
+	if streamErr := <-stream; streamErr != nil {
+		return streamErr
+	}
+	return err
+}
+
+func (c *controller) watch(ctx context.Context, out *json.Encoder) error {
+	var previous *observation
+	var checked time.Time
+	for ctx.Err() == nil {
+		start := time.Now()
+		sample, err := c.display.sample(c.generation)
+		if err != nil {
+			return err
+		}
+		// Skip repeated pictures. Brief periodic checks recover small changes
+		// that a coarse grid cannot see, without queueing the skipped pictures.
+		if previous == nil || !previous.sameScreen(&sample.screen) || time.Since(checked) >= 2*time.Second {
+			err = sample.recognize()
+			checked = time.Now()
+			sample.release()
+			if err != nil {
+				return err
+			}
+			if ctx.Err() != nil {
+				return nil
+			}
+			if !fresh(sample.screen.Received, time.Now()) {
+				continue
+			}
+			if !sameText(previous, &sample.screen) {
+				if err := out.Encode(&sample.screen); err != nil {
+					return err
+				}
+			}
+			previous = &sample.screen
+		} else {
+			sample.release()
+		}
+		if !delay(ctx, max(80*time.Millisecond, 350*time.Millisecond-time.Since(start))) {
+			return nil
+		}
+	}
+	return nil
+}
+
+func sameText(a, b *observation) bool {
+	if a == nil || len(a.Items) != len(b.Items) {
+		return false
+	}
+	for i, x := range a.Items {
+		y := b.Items[i]
+		if x.Text != y.Text {
+			return false
+		}
+		for j, v := range x.Bounds {
+			if d := v - y.Bounds[j]; d > 0.012 || d < -0.012 {
+				return false
+			}
+		}
+	}
+	return true
+}
