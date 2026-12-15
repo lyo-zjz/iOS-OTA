@@ -10,12 +10,16 @@ In one physical-device demo an agent installed Instagram from the App Store over
 
 ## What the bridge provides
 
+In 2.0.0, [Control](docs/control.md) gives the Mac a command loop with live
+text recognition and action verification. Compare session IDs across network
+changes to distinguish a surviving connection from a new one.
+
 | Capability | What comes back from the phone |
 | --- | --- |
 | Install and verify | Xcode builds and signs a device `.app`. The bridge checks the signature, installs it, then reads back the bundle ID, version and build. All three must match. |
 | Run native tests | Run selected XCTest methods, a whole bundle, or an Xcode-generated `.xctestrun` plan against installed test products. The Mac receives JSON and JUnit results, the runner log and test attachments. |
 | [Video](docs/remote-capture.md#video) | Receive the paired iPhone display and send gestures while watching it. A live preview and an interactive terminal mode use the same local tunnel. No continuous background capture. |
-| See and interact | Capture a full-resolution PNG and [swipe directly](docs/remote-capture.md#swipe) on iOS 27 using the active tunnel. The direct command requires no test runner. The interactive demos add a separate signed runner and a Mac-side controller so the agent can inspect the current screen before choosing its next gesture. |
+| See and interact | Capture a full-resolution PNG and [swipe directly](docs/remote-capture.md#swipe) on iOS 27 using the active tunnel. The direct command requires no test runner. Control reads the current screen on the Mac. The older interactive demos used a signed runner. |
 | Target app controls | [Inspect controls, tap or type by accessibility ID, and check the resulting state](docs/remote-capture.md#targeting-app-controls) through the signed XCTest runner. |
 | Diagnose live behavior | Sample CPU and physical memory for a running app by PID. FPS and network observations are device-wide. The JSON stream ends with a summary of coverage and dropped samples. |
 | Test location-aware apps | Set a simulated system location through the host and restore the phone’s normal location from the same service. |
@@ -108,6 +112,9 @@ Run these against an active bridge. Substitute your own signed build, bundle ID 
 For development, run `./scripts/test.sh` on an Apple-silicon Mac. It checks the pinned dependency, runs Go tests and race detection, and finishes with `go vet`. [Architecture](docs/architecture.md) · [Capture, XCTest and diagnostics](docs/remote-capture.md) · [License](LICENSE)
 
 ## 中文
+
+2.0.0 的 [Control](docs/control.md) 在 Mac 上运行命令、识别画面并核对操作结果。
+跨网时可比较前后两次的会话 ID，确认手机继续使用原来的连接。
 
 [Video](docs/remote-capture.md#video) 按需接收 iPhone 的原生画面流。使用 `--preview` 在 Mac 上查看和操作，使用 `--control` 在终端读取当前帧和发送手势。使用麦克风或相机前请先结束画面共享。
 

@@ -1,7 +1,7 @@
 # Remote Capture
 
-Document revision: 1.10.0
-Revised: 2026-12-14
+Document revision: 2.0.0
+Revised: 2026-12-15
 Status: current iOS OTA capture contract
 
 The earlier preview preparation restriction is superseded by the activation
@@ -18,8 +18,9 @@ version comes from the authenticated RSD handshake. Remote test execution does
 not consult Xcode destinations or local usbmuxd. WebDriverAgent is not used.
 
 Direct scrolling uses the paired developer service on iOS 27. The separate
-native test workflow requires a signed test bundle. Accessibility selectors
-and test methods remain exclusive to that workflow.
+native test workflow requires a signed test bundle. Test methods and XCTest queries belong
+to the runner. [Control](control.md) handles live recognition and remote
+accessibility inspection on the Mac.
 
 ## Video
 

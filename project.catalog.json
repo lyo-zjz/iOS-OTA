@@ -4,7 +4,7 @@
     "project_key": "IOSOTA",
     "slug": "ios-ota",
     "display_name": "iOS OTA",
-    "objective": "Enable operators to install and verify Xcode-signed iOS apps, preview live video, capture screenshots, swipe directly, run native XCTest, sample diagnostics, and control system location through one authenticated macOS bridge to a paired iPhone."
+    "objective": "Enable operators to install and verify Xcode-signed iOS apps, recognize screen text and control the phone from a Mac, preview live video, capture screenshots, swipe directly, run native XCTest, sample diagnostics, and control system location through one authenticated macOS bridge to a paired iPhone."
   },
   "modules": [
     {
@@ -326,6 +326,16 @@
       "display_name": "Video",
       "objective": "Show the paired phone display and send direct gestures within a bounded owner-only session. Count delivered video and media traffic without recording the screen.",
       "source_path": "docs/remote-capture.md"
+    },
+    {
+      "module_key": "control",
+      "module_order": 33,
+      "group": "main",
+      "kind": "module",
+      "type": "capability",
+      "display_name": "Control",
+      "objective": "Run local commands, read the live screen and verify actions on the existing authenticated connection.",
+      "source_path": "docs/control.md"
     }
   ],
   "gates": [
@@ -393,6 +403,18 @@
           "evidence": {
             "kind": "git_tag",
             "ref": "acceptance/watch-active-provenance"
+          }
+        },
+        {
+          "atom_key": "control-evidence",
+          "atom_order": 6,
+          "title": "Control separates session continuity, operation delivery and observed results",
+          "weight": 2,
+          "required": true,
+          "module_key": "control",
+          "evidence": {
+            "kind": "git_tag",
+            "ref": "acceptance/control-evidence"
           }
         }
       ]

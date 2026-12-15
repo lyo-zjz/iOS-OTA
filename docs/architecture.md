@@ -1,8 +1,18 @@
 # iOS OTA Architecture
 
-Document revision: `1.8.3`
+Document revision: `2.0.0`
 
-Revised: `2026-12-14`
+Revised: `2026-12-15`
+
+## Control
+
+Version 2.0.0 adds [Control](control.md). A local client uses the same
+owner socket, exclusive device lease, authenticated session and bounded
+media path as Video. Recognition and result checks live on the Mac.
+A new verified session gets a new opaque ID. Keep the outer transport
+independent of the client, service failures, clipboard and media lifetimes.
+Check endpoint availability and authenticated RSD separately. Do not assume
+that the presence of a particular VPN executable establishes connectivity.
 
 ## Video
 

@@ -1,0 +1,110 @@
+# Control
+
+Revision 2.0.0 · 2026-12-15
+
+Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
+on iOS 27 with Developer Mode and the developer image available. The Mac runs the
+command loop, decodes video, recognizes text, matches controls and checks the
+result. The phone runs its usual system services. A signed test runner stays
+available for automated application tests. There is no phone shell or cloud OCR.
+
+## Connection lifetime
+
+Check the selected profile before operating.
+
+~~~sh
+"$OTA" status --profile "$profile"
+"$OTA" doctor --profile "$profile"
+"$OTA" control --profile "$profile" --check
+~~~
+
+Status is a local snapshot. A live session reports an opaque random ID, the UTC
+time it became ready and elapsed time. Compare ID and generation before and after
+a network change. Generation alone can repeat across daemon launches. A new
+ID means reacquisition. A check refreshes Remote Service Discovery (RSD) and
+validates the phone identity without starting media, reading the screen or
+sending input. An advertised service still needs an actual operation to prove
+that it works. A cold pairing listener can coexist with a working session.
+The doctor distinguishes the configured endpoint from an authenticated
+round trip. The network client need not expose the Tailscale command line.
+
+iOS OTA keeps one Apple RemotePairing connection per running Mac, independent
+of terminal clients. It retains the control socket and TLS-PSK data tunnel,
+along with the userspace network stack, across operations. A service error
+closes only the affected operation. After an outer loss it waits for the
+configured listener again. There is no idle media stream, periodic dummy input
+or timeout that retires a healthy idle tunnel.
+
+To test continuity, run a check on Wi-Fi, repeat it after switching to
+cellular, leave the bridge idle for more than 30 minutes, then repeat the
+check. Record only the session ID, generation, losses, elapsed time and
+successful results. A cellular-only cold connection is a different experiment.
+Keep the other Mac online when upgrading a daemon.
+
+## Mac command loop
+
+Use a short read for one inspection, a watch for changing screen text or
+a bounded interactive session. Select a duration from 1 through 1800 seconds.
+
+~~~sh
+"$OTA" control --profile "$profile" --read
+"$OTA" control --profile "$profile" --watch --duration 30s
+"$OTA" control --profile "$profile" --duration 5m
+~~~
+
+The interactive command reads one JSON-RPC 2.0 request per line from standard
+input. Each request has an ID. Results and events go to the caller, never
+to the daemon log. A script can pipe a single request and close its input.
+The Mac accepts a fixed set of device operations. It never executes commands
+supplied by a phone or a web page. For example, after checking the app and
+page, find one visible label before requesting a tap.
+
+~~~json
+{"jsonrpc":"2.0","id":1,"method":"read"}
+{"jsonrpc":"2.0","id":2,"method":"find","params":{"text":"Voice"}}
+{"jsonrpc":"2.0","id":3,"method":"tap","params":{"text":"Voice","expect":{"text":"Voice Transcription"}}}
+{"jsonrpc":"2.0","id":4,"method":"stop"}
+~~~
+
+Prefer stable identifiers when available. Read accessibility descriptions
+on demand. Vision processes current decoded frames on the Mac independently
+of the accessibility service. Retain only bounded recent results. A pending
+or failed tree fetch cannot supply a previous page's identifiers. Preserve the
+source and frame or observation time on each reading. Reject ambiguous targets
+and stale targets. Never include secure control values.
+
+Keep one input in flight. A dispatch receipt confirms only that input was sent.
+A requested postcondition must be observed after input on the same session.
+Distinguish inputs that never went out, sent actions awaiting verification,
+verified outcomes and uncertain outcomes. Never retry input on a dropped
+response or resume it on a new generation. End capture on stop, closure,
+duration expiry or session loss. Release held input before closing the inner
+services. Stop screen sharing before opening the microphone or camera.
+
+## Integration references
+
+- [iphone-cli](https://github.com/HyunSeob/iphone-cli/blob/a614a2c7d4a56486157457bfe466f3c6a76b7a64/README.md)
+  uses USB or LAN lockdown as well as a verified RemotePairing route over VPN.
+  Its [route selection](https://github.com/HyunSeob/iphone-cli/blob/a614a2c7d4a56486157457bfe466f3c6a76b7a64/src/device/conn.rs#L438-L472)
+  gives the local path a four-second preference. The VPN route
+  [holds the pairing control connection](https://github.com/HyunSeob/iphone-cli/blob/a614a2c7d4a56486157457bfe466f3c6a76b7a64/src/device/remote.rs#L121-L154).
+  The [default idle limits](https://github.com/HyunSeob/iphone-cli/blob/a614a2c7d4a56486157457bfe466f3c6a76b7a64/src/config.rs#L47-L72)
+  are 120 seconds for input and 1800 seconds for the daemon.
+  [Exit depends on idle time and recording state](https://github.com/HyunSeob/iphone-cli/blob/a614a2c7d4a56486157457bfe466f3c6a76b7a64/src/daemon.rs#L251-L276).
+  Both tools can keep a tunnel across commands. iOS OTA dedicates a
+  long-running daemon to the configured Tailnet endpoint. It has no route race
+  or second pairing identity. A network change underneath Tailscale does not
+  by itself change the authenticated Apple session.
+- [pymobiledevice3](https://github.com/doronz88/pymobiledevice3/blob/0af81160865d83183f396486148347a02a9b7983/docs/guides/screen-mirroring.md)
+  demonstrates display, keyboard, buttons, audio and clipboard workflows with
+  browser and VNC viewers. Keep optional data sharing off by default.
+- [DeviceKit iOS](https://github.com/mobile-next/devicekit-ios/blob/cba819da62999a3b760cba0dd11f91a0f9a6e164/README.md)
+  demonstrates structured commands and visual inspection through a signed
+  runner. iOS OTA owns its JSON-RPC interface on the Mac and keeps its
+  [signed tests](remote-capture.md#targeting-app-controls) for test cases.
+- [Vision](https://developer.apple.com/documentation/vision/vnrecognizetextrequest)
+  supplies on-device text recognition on the Mac. No other screen reader,
+  command server or external model is required.
+
+Treat repository feature lists as references. Report physical testing of
+individual functions separately from source and fixture tests.
