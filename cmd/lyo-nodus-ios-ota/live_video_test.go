@@ -91,6 +91,16 @@ func TestLiveWorkerFrames(t *testing.T) {
 	}
 }
 
+func compileFixtureVideo(t *testing.T, dir, source string) string {
+	t.Helper()
+	generator := filepath.Join(dir, "fixture")
+	cmd := exec.CommandContext(t.Context(), "xcrun", "clang", "-fobjc-arc", "-O2", "-framework", "Foundation", "-framework", "CoreVideo", "-framework", "VideoToolbox", "-framework", "CoreMedia", "-framework", "CoreText", "-framework", "CoreGraphics", source, "-o", generator)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	return generator
+}
+
 // This exercises the shipped binary, including its stdin/stdout protocol.
 // The test creates its own socket and synthetic pictures. It has no route to
 // the installed daemon, user profiles, phone or clipboard.
@@ -103,11 +113,7 @@ func TestLiveVideo(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
-	generator := filepath.Join(dir, "fixture")
-	cmd := exec.CommandContext(t.Context(), "xcrun", "clang", "-fobjc-arc", "-O2", "-framework", "Foundation", "-framework", "CoreVideo", "-framework", "VideoToolbox", "-framework", "CoreMedia", "-framework", "CoreText", "-framework", "CoreGraphics", "../../testing/ControlFixtureVideo.m", "-o", generator)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("%v %s", err, out)
-	}
+	generator := compileFixtureVideo(t, dir, "../../testing/ControlFixtureVideo.m")
 	for _, fps := range []int{30, 60} {
 		t.Run(strconv.Itoa(fps), func(t *testing.T) {
 			travel := 3

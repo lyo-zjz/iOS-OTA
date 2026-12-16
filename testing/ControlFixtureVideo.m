@@ -1,9 +1,11 @@
-// Local Control Fixture media. No screen or device APIs are used here.
+// Synthetic Control Fixture media or raw simulator IOSurfaces from stdin.
+// This encoder does not open a device or capture a display.
 #import <Foundation/Foundation.h>
 #import <CoreText/CoreText.h>
 #import <VideoToolbox/VideoToolbox.h>
 
-enum { width = 1328, height = 2896, rowHeight = 213 };
+enum { rowHeight = 213 };
+static int width = 1328, height = 2896;
 
 static void check(OSStatus status) {
     if (status != noErr) {
@@ -104,11 +106,38 @@ static void encoded(void *context, void *ref, OSStatus status, VTEncodeInfoFlags
     }
 }
 
+static bool readImage(CVPixelBufferRef image, NSMutableData *surface, size_t sourceStride) {
+    size_t count = fread(surface.mutableBytes, 1, surface.length, stdin);
+    if (count == 0 && feof(stdin)) return false;
+    if (count != surface.length) exit(6);
+    const uint8_t *source = surface.bytes;
+    size_t bytes = (size_t)width * 4;
+    size_t stride = CVPixelBufferGetBytesPerRow(image);
+    uint8_t *base = CVPixelBufferGetBaseAddress(image);
+    for (int y = 0; y < height; ++y)
+        memcpy(base + y * stride, source + y * sourceStride, bytes);
+    return true;
+}
+
 int main(int argc, char **argv) {
     @autoreleasepool {
-        if (argc != 3)
-            return 4;
-        int fps = atoi(argv[1]), travel = atoi(argv[2]);
+        bool live = argc == 6 && !strcmp(argv[1], "bgra");
+        size_t sourceStride = 0;
+        NSMutableData *surface = nil;
+        if (!live && argc != 3) return 4;
+        if (live) {
+            width = atoi(argv[2]);
+            height = atoi(argv[3]);
+            sourceStride = strtoul(argv[4], NULL, 10);
+            size_t size = strtoul(argv[5], NULL, 10);
+            if (width <= 0 || height <= width || (int64_t)width * height > (16 << 20) ||
+                sourceStride < (size_t)width * 4 || sourceStride > 65536 ||
+                size < sourceStride * height || size > (80 << 20))
+                return 4;
+            surface = [NSMutableData dataWithLength:size];
+            setvbuf(stdout, NULL, _IONBF, 0);
+        }
+        int fps = live ? 30 : atoi(argv[1]), travel = live ? 1 : atoi(argv[2]);
         if ((fps != 30 && fps != 60) || travel < 1 || travel > 30)
             return 4;
         VTCompressionSessionRef encoder = NULL;
@@ -121,30 +150,39 @@ int main(int argc, char **argv) {
                                          &encoder));
         check(VTSessionSetProperty(encoder, kVTCompressionPropertyKey_AllowFrameReordering,
                                    kCFBooleanFalse));
+        if (live) check(VTSessionSetProperty(encoder, kVTCompressionPropertyKey_RealTime, kCFBooleanTrue));
         check(VTSessionSetProperty(encoder, kVTCompressionPropertyKey_ExpectedFrameRate,
                                    (__bridge CFNumberRef) @(fps)));
         check(VTSessionSetProperty(encoder, kVTCompressionPropertyKey_AverageBitRate,
                                    (__bridge CFNumberRef) @5000000));
         check(VTCompressionSessionPrepareToEncodeFrames(encoder));
         CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
-        for (int i = 0; i < fps * (12 + travel); i++)
+        for (int i = 0; live || i < fps * (12 + travel); i++)
             @autoreleasepool {
                 CVPixelBufferRef image = NULL;
                 check(CVPixelBufferPoolCreatePixelBuffer(
                     NULL, VTCompressionSessionGetPixelBufferPool(encoder), &image));
                 check(CVPixelBufferLockBaseAddress(image, 0));
-                CGContextRef ctx =
-                    CGBitmapContextCreate(CVPixelBufferGetBaseAddress(image), width, height, 8,
-                                          CVPixelBufferGetBytesPerRow(image), rgb,
-                                          kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
-                if (!ctx)
-                    return 5;
-                draw(ctx, (double)i / fps, travel);
-                CGContextRelease(ctx);
+                if (live) {
+                    if (!readImage(image, surface, sourceStride)) {
+                        CVPixelBufferUnlockBaseAddress(image, 0);
+                        CVBufferRelease(image);
+                        break;
+                    }
+                } else {
+                    CGContextRef ctx =
+                        CGBitmapContextCreate(CVPixelBufferGetBaseAddress(image), width, height, 8,
+                                              CVPixelBufferGetBytesPerRow(image), rgb,
+                                              kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
+                    if (!ctx) return 5;
+                    draw(ctx, (double)i / fps, travel);
+                    CGContextRelease(ctx);
+                }
                 check(CVPixelBufferUnlockBaseAddress(image, 0));
                 check(VTCompressionSessionEncodeFrame(encoder, image, CMTimeMake(i, fps),
                                                       CMTimeMake(1, fps), NULL, NULL, NULL));
                 CVBufferRelease(image);
+                if (live) check(VTCompressionSessionCompleteFrames(encoder, kCMTimeInvalid));
             }
         check(VTCompressionSessionCompleteFrames(encoder, kCMTimeInvalid));
         VTCompressionSessionInvalidate(encoder);
