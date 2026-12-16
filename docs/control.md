@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.16.2 · 2026-12-15
+Revision 2.16.3 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -228,6 +228,11 @@ keyboard stays a touch. Clipboard access still requires `--clipboard`.
 The normal `./scripts/test.sh` run includes the offline model check. It
 also sends a bilingual screen, an empty band and the original screen to
 one worker and checks that no labels leak between reads.
+If the synthetic worker exits abnormally, Control Fixture runs those same
+pixels directly through the native models and reports the current stage
+and call stack on a crash. The original test still fails. This diagnostic
+uses no debugger or phone connection.
+
 Build with `./scripts/build.sh`, then run the following in a shell from
 the checkout on an Apple silicon Mac. The optional integration test uses
 Control Fixture to generate a synthetic portrait list with Chinese,

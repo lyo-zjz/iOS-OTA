@@ -51,11 +51,27 @@ func TestLiveWorkerFrames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd.Stdin = &in
+	cmd.Stdin = bytes.NewReader(in.Bytes())
 	var diagnostics bytes.Buffer
 	cmd.Stderr = &diagnostics
 	out, err := cmd.Output()
 	if err != nil {
+		// A Go crash dump stops at the cgo boundary. Reproduce a native
+		// failure with these same synthetic pixels, without a display.
+		if cmd.ProcessState != nil && ctx.Err() == nil {
+			path := filepath.Join(t.TempDir(), "control-fixture")
+			build := exec.CommandContext(ctx, "xcrun", "clang", "-O2", "-fno-omit-frame-pointer",
+				"-framework", "Foundation", "-framework", "CoreML", "-framework", "Accelerate",
+				"-framework", "CoreGraphics", "-I.", "live_text.m", "../../testing/ControlFixtureText.m", "-o", path)
+			if log, e := build.CombinedOutput(); e != nil {
+				t.Logf("native build: %v %s", e, log)
+			} else {
+				trace := exec.CommandContext(ctx, path)
+				trace.Dir, trace.Env, trace.Stdin = cmd.Dir, cmd.Env, bytes.NewReader(in.Bytes())
+				dump, e := trace.CombinedOutput()
+				t.Logf("native trace (%v)\n%s", e, dump)
+			}
+		}
 		t.Fatalf("%v: %s", err, diagnostics.String())
 	}
 	dec := json.NewDecoder(bytes.NewReader(out))
