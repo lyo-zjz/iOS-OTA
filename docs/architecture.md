@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.15.2`
+Document revision: `2.15.3`
 
 Revised: `2026-12-16`
 
@@ -8,8 +8,9 @@ Revised: `2026-12-16`
 
 The optional [interactive simulator check](control.md#interactive-simulator-check)
 is compiled in the test target only. A CoreSimulator identifier and the
-selected display bind the input session and packed pixel stream. Reuse
-the synthetic fixture's HEVC writer for live simulator frames. Send
+single portrait display bind the input session and the raw pixel stream.
+Use the active IOSurface dimensions, stride and allocation length. Remove
+padding before passing frames to the synthetic fixture's HEVC writer. Send
 length-prefixed access units and one receipt per gesture through an
 ephemeral fixture socket. Test builds never discover a physical device or
 replace the installed service. The production binary has no AXe dependency.

@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.19.2 · 2026-12-16
+Revision 2.19.3 · 2026-12-16
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -393,7 +393,11 @@ candidate CLI to a private temporary socket. Use the same JSON requests
 as for live text feedback. Select each action from the current view.
 Only taps, swipes and stop can reach the simulator transport. No keyboard
 attachment, clipboard, phone profile, network listener or saved sequence
-is used. Simulator latency excludes physical wireless transport.
+is used. The test writes gesture kind and simulator round-trip time to
+standard error without recording the target, keys or screen. This time
+is included in `response_ms`. Simulator latency excludes physical
+wireless transport. Use the same capture and gesture settings for both
+sides of a comparison.
 
 ## Visual operations
 
