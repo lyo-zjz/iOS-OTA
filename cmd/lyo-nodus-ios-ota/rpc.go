@@ -196,6 +196,7 @@ func (c *controller) dispatch(ctx context.Context, line []byte, seen map[string]
 		return reply, false
 	}
 	seen[key] = true
+	started := time.Now()
 	var before uint64
 	if c.feedback != "" {
 		before = c.live.settled.Load()
@@ -216,7 +217,12 @@ func (c *controller) dispatch(ctx context.Context, line []byte, seen map[string]
 		return reply, false
 	}
 	if action, ok := result.(actionResult); ok && c.feedback != "" && !action.releasedAt.IsZero() {
-		action.View = c.nextView(ctx, before, action.releasedAt)
+		var hold time.Duration
+		if req.Method == "swipe" && !action.Verified {
+			hold = visionInterval
+		}
+		action.View = c.settledView(ctx, before, action.releasedAt, hold)
+		action.ResponseMS = new(time.Since(started).Milliseconds())
 		result = action
 	}
 	reply.Result = result
@@ -367,6 +373,7 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 
 type actionResult struct {
 	releasedAt time.Time
+	ResponseMS *int64                 `json:"response_ms,omitempty"`
 	View       *feedbackView          `json:"view,omitempty"`
 	Restored   *bool                  `json:"clipboard_restored,omitempty"`
 	Outcome    string                 `json:"outcome"`

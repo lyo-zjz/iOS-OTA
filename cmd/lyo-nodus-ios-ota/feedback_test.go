@@ -7,6 +7,7 @@ import (
 	"image/jpeg"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/zjz-connect/ios-ota/internal/linkcore"
@@ -137,7 +138,8 @@ func TestFeedbackWaitsForFreshPixels(t *testing.T) {
 			next := *initial
 			next.Revision++
 			next.Frame++
-			next.Received = at.Add(time.Microsecond)
+			next.Received = time.Now()
+			next.settledAt = next.Received
 			next.Items = []element{{Text: "Next", Confidence: 1, Bounds: rect{.2, .4, .1, .1}}}
 			c.display.mu.Lock()
 			c.display.last.Sequence, c.display.last.ReceivedAt = next.Frame, next.Received
@@ -148,12 +150,64 @@ func TestFeedbackWaitsForFreshPixels(t *testing.T) {
 			reply := <-done
 			result, ok := reply.Result.(actionResult)
 			if !ok || result.Outcome != "sent" || result.Sent == nil || !*result.Sent || result.Verified || result.View == nil ||
+				result.ResponseMS == nil || method.name == "swipe" && *result.ResponseMS < visionInterval.Milliseconds() ||
 				result.View.Revision != next.Revision || result.View.Frame != next.Frame || !result.View.Received.After(at) ||
 				len(result.View.Items) != 1 || result.View.Items[0][0] != "Next" || len(c.actions) != 0 {
 				t.Fatalf("bad result %+v error %+v", reply.Result, reply.Error)
 			}
 		})
 	}
+}
+
+func TestFeedbackSwipeReplacesTransientView(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, initial := fixtureLive(t)
+		c.feedback = "text"
+		initial.settledAt = time.Now()
+		after := initial.Received.Add(-time.Millisecond)
+		go func() {
+			time.Sleep(visionInterval / 2)
+			next := *initial
+			next.Revision++
+			next.settledAt = time.Now()
+			next.Items = []element{{Text: "Released", Confidence: 1, Bounds: rect{.2, .4, .1, .1}}}
+			c.live.stable.Store(&next)
+			c.live.notify(screenUpdate{Phase: "settled", observation: &next})
+		}()
+		view := c.settledView(t.Context(), 0, after, visionInterval)
+		if view == nil || view.Revision != initial.Revision+1 || len(view.Items) != 1 || view.Items[0][0] != "Released" ||
+			time.Since(initial.settledAt) != visionInterval+visionInterval/2 {
+			t.Fatalf("expected the replacement to settle for a full interval, got %+v", view)
+		}
+	})
+}
+
+func TestFeedbackOnlyWaitsInsideReleaseBudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, first := fixtureLive(t)
+		c.feedback = "text"
+		first.settledAt = time.Now()
+		after := first.Received.Add(-feedbackWait + 10*time.Millisecond)
+		if v := c.settledView(t.Context(), 0, after, visionInterval); v != nil || time.Since(after) != feedbackWait {
+			t.Fatalf("returned a transient screen or extended the budget, got %+v", v)
+		}
+	})
+}
+
+func TestFeedbackOnlyWakesVisualWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, initial := fixtureLive(t)
+		c.feedback = "text"
+		c.live.notify(screenUpdate{Phase: "settled", observation: initial})
+		start := time.Now()
+		if !c.waitForObservation(t.Context(), selector{Identifier: "play"}, visionInterval) || time.Since(start) != visionInterval {
+			t.Fatal("native wait consumed a visual update")
+		}
+		if !c.waitForObservation(t.Context(), selector{Text: "Play"}, visionInterval) || time.Since(start) != visionInterval ||
+			len(c.live.updates) != 0 {
+			t.Fatal("visual wait missed the pending update")
+		}
+	})
 }
 
 func TestFeedbackCannotInventAResult(t *testing.T) {

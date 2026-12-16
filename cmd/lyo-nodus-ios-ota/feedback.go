@@ -21,17 +21,26 @@ type feedbackView struct {
 // The observer continues to invalidate and replace the current state while
 // the agent thinks. Updates only wake this wait. Never act on queued pixels.
 func (c *controller) nextView(ctx context.Context, before uint64, after time.Time) *feedbackView {
+	return c.settledView(ctx, before, after, 0)
+}
+
+func (c *controller) settledView(ctx context.Context, before uint64, after time.Time, hold time.Duration) *feedbackView {
 	deadline := after.Add(feedbackWait)
 	if after.IsZero() {
 		deadline = time.Now().Add(feedbackWait)
 	}
-	timer := time.NewTimer(time.Until(deadline))
-	defer timer.Stop()
 	for ctx.Err() == nil {
+		wake := deadline
 		known := c.live.stable.Load()
 		if known != nil && known.Revision > before && known.Received.After(after) {
-			s, err := c.live.checkedSample(after)
-			if err == nil {
+			// A network pause between motion and lift can look settled. Do
+			// not retain the frame while waiting for the next recognition.
+			until := known.settledAt.Add(hold)
+			if hold > 0 && time.Now().Before(until) {
+				if until.Before(wake) {
+					wake = until
+				}
+			} else if s, err := c.live.checkedSample(after); err == nil {
 				view := s.feedbackView(c.feedback)
 				s.release()
 				if c.live.stable.Load() == known && ctx.Err() == nil {
@@ -39,13 +48,15 @@ func (c *controller) nextView(ctx context.Context, before uint64, after time.Tim
 				}
 			}
 		}
+		if !time.Now().Before(deadline) {
+			return nil
+		}
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-c.live.stopped:
 			return nil
-		case <-timer.C:
-			return nil
+		case <-time.After(time.Until(wake)):
 		case <-c.live.updates:
 		}
 	}

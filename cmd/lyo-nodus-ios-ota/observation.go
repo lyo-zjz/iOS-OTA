@@ -50,6 +50,7 @@ type observation struct {
 	Height     int       `json:"height"`
 	Items      []element `json:"items"`
 	grid       grid
+	settledAt  time.Time
 }
 
 type selector struct {
@@ -198,13 +199,32 @@ func delay(ctx context.Context, duration time.Duration) bool {
 	}
 }
 
+// In feedback mode the command loop is the only reader of live updates.
+// Wake an expectation as soon as new evidence arrives, including when a
+// recognition pass finished just after the previous lookup.
+func (c *controller) waitForObservation(ctx context.Context, q selector, limit time.Duration) bool {
+	if c.feedback == "" || q.native() {
+		return delay(ctx, limit)
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-c.live.updates:
+	case <-time.After(limit):
+	}
+	return ctx.Err() == nil
+}
+
 func (c *controller) wait(ctx context.Context, q selector, after time.Time, timeout time.Duration) (*observation, error) {
 	ctx, stop := context.WithTimeout(ctx, timeout)
 	defer stop()
 	for {
 		o, err := c.query(ctx, q, after)
-		if err == errStale && delay(ctx, 80*time.Millisecond) {
-			continue
+		if err == errStale {
+			if c.waitForObservation(ctx, q, 80*time.Millisecond) {
+				continue
+			}
+			return nil, errTimeout
 		}
 		if err != nil {
 			return nil, err
@@ -218,7 +238,7 @@ func (c *controller) wait(ctx context.Context, q selector, after time.Time, time
 			return nil, err
 		}
 		after = o.Received
-		if !delay(ctx, 120*time.Millisecond) {
+		if !c.waitForObservation(ctx, q, 120*time.Millisecond) {
 			return nil, errTimeout
 		}
 	}

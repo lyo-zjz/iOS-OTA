@@ -434,6 +434,7 @@ func (p *liveLoop) complete(pass livePass) {
 	current.screen.Items = items
 	p.label, p.check = nil, nil
 	current.screen.Revision = p.settled.Add(1)
+	current.screen.settledAt = time.Now()
 	p.base = &current.screen
 	p.stable.Store(p.base)
 	p.notify(screenUpdate{Phase: "settled", observation: p.base})
