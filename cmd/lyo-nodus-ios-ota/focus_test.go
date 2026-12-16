@@ -12,6 +12,26 @@ func sampleFocus() *controlFocus {
 	return &controlFocus{Anchor: "Editor", Heading: []float64{.2, .04, .6, .07}, Area: []float64{0, .64, 1, .34}}
 }
 
+func TestNavigationFocus(t *testing.T) {
+	for _, a := range [][]float64{
+		{.04, .05, .1, .05}, {.86, .05, .1, .05}, {.45, .005, .1, .025}, {.3, .18, .4, .14},
+	} {
+		f := sampleFocus()
+		f.Area = a
+		o := &observation{Items: []element{phoneLabel("Editor", .5, .08)}}
+		if !f.valid() || !f.admits(o, []float64{a[0] + a[2]/2, a[1] + a[3]/2}) || f.admits(o, []float64{.5, .08}) {
+			t.Fatalf("navigation focus %+v", f)
+		}
+	}
+	for _, a := range [][]float64{{.18, .06, .08, .05}, {.32, .05, .4, .04}, {0, 0, 1, 1}, {.65, .09, .3, .05}, {.1, .6}} {
+		f := sampleFocus()
+		f.Area = a
+		if f.valid() {
+			t.Fatalf("invalid navigation focus %+v", f)
+		}
+	}
+}
+
 func TestHeadingTapUsesOnlyTheLastDeliveryAndCurrentLabels(t *testing.T) {
 	c, now := fixtureLive(t)
 	c.feedback = "text"

@@ -52,7 +52,12 @@ func validRegion(b []float64) bool {
 	return len(b) == 4 && b[0] >= 0 && b[1] >= 0 && b[2] >= 2.0/cols && b[3] >= 2.0/rows && b[0]+b[2] <= 1 && b[1]+b[3] <= 1
 }
 func (f *controlFocus) valid() bool {
-	return normalized(f.Anchor) != "" && len(f.Anchor) <= 256 && validRegion(f.Heading) && validRegion(f.Area) && f.Heading[1]+f.Heading[3] <= f.Area[1]
+	h, a := f.Heading, f.Area
+	if normalized(f.Anchor) == "" || len(f.Anchor) > 256 || !validRegion(h) || !validRegion(a) {
+		return false
+	}
+	return h[0]+h[2] <= a[0] || a[0]+a[2] <= h[0] ||
+		h[1]+h[3] <= a[1] || a[1]+a[3] <= h[1]
 }
 func insideRegion(box, point []float64) bool {
 	return len(point) == 2 && point[0] > box[0] && point[0] < box[0]+box[2] && point[1] > box[1] && point[1] < box[1]+box[3]
