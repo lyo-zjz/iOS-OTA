@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.15.3`
+Document revision: `2.16.0`
 
 Revised: `2026-12-16`
 
@@ -23,7 +23,7 @@ Reset recognition and expire the old revision when focus changes. Never
 use a preview without a revision as input evidence. The ordinary tracking
 mode and daemon are unchanged.
 
-Control 2.19.0 keeps phone keyboard entry in the live client. Feedback
+Control 2.20.0 keeps phone keyboard entry in the live client. Feedback
 sessions reject external keyboard and pasteboard attachment. Keep only
 the last delivered observation for a keyboard decision. Its grid, labels
 and revision expire with this client. Inspect current keys and a unique
@@ -32,13 +32,19 @@ point can blink between decisions. Restrict revalidation to the keyboard,
 the same generation and geometry and an otherwise matching screen.
 Ordinary taps, drags and other input retain the strict revision check.
 
-Use a single current text request and the existing digitizer channel.
-Resolve each letter on the observed QWERTY layout and require fresh visual
-feedback before continuing. Pinyin selection requires an exact, unique
-visible candidate. Never infer a candidate from its rank. Stop on an
-unconfirmed step or target change. Report partial progress without a
-replay. Text entry cannot submit. No new daemon call or app-specific flow
-is involved. A visual launch expectation checks a unique screen label
+Use the existing digitizer channel. During one spelling, a coalesced
+frame signal lets the client check the latest decoded luma grid after
+each release. Pause redundant recognition of intermediate letters.
+Require an edit directly above the keys and preserve the heading, focus,
+key geometry and session. A caret blink, key highlight or sender report
+alone cannot advance input. Resume recognition for a word boundary or
+the final view. Pinyin selection requires an exact, unique visible
+candidate. Never infer a candidate from its rank. For multiple words,
+verify the committed draft suffix before starting the next spelling.
+Measure receipts, observation and final feedback separately. Stop on an
+unconfirmed step or target change. Report partial progress without replay.
+Text entry cannot submit. No new daemon call or app-specific flow is involved.
+A visual launch expectation checks a unique screen label
 while native launch validation also identifies the foreground process.
 
 Version 2.0.0 adds [Control](control.md). A local client uses the same

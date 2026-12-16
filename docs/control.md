@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.19.3 · 2026-12-16
+Revision 2.20.0 · 2026-12-16
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -165,7 +165,7 @@ to choose which controls to read. It cannot authorize input.
 
 ## Phone keyboard
 
-In Control 2.19.0, use `--live --feedback text` or `--live --feedback image`
+In Control 2.20.0, use `--live --feedback text` or `--live --feedback image`
 with the iPhone keyboard. These sessions reject `--keyboard` and
 `--clipboard`. Choose an ordinary editable field on the intended page.
 Check its current text and keyboard. Supply the last delivered revision
@@ -175,14 +175,32 @@ and a unique, confident visible label above the keyboard as `anchor`.
 {"jsonrpc":"2.0","id":7,"method":"type","params":{"revision":12,"anchor":"Notes","value":"ceshi","candidate":"测试"}}
 ~~~
 
-`value` is one spelling of 1–48 lowercase letters on the visible
-QWERTY layout. For Chinese use full Pinyin and the exact desired
-`candidate`. Without a candidate the phone keeps its current composition.
-The Mac inspects the next live picture before each new key and counts
-released touches in `taps`. An exact visible suggestion can be selected
-once. Check the returned view for the actual result. A partial or
-uncertain action stops there. Never repeat the spelling after a timeout.
-Use `read` to resolve the result.
+For a single spelling use lowercase letters from a visible QWERTY layout.
+Without a candidate the phone keeps its current composition. For Chinese
+use full Pinyin and the exact desired `candidate`. To enter several words,
+separate both the spellings and their corresponding candidates with one
+ASCII space. The separators do not enter the draft. Limit the complete
+`value` to 48 bytes and `candidate` to 96 bytes, including separators.
+
+~~~json
+{"jsonrpc":"2.0","id":8,"method":"type","params":{"revision":19,"anchor":"Control Fixture","value":"ceshi xiaoxi","candidate":"测试 消息"}}
+~~~
+
+Keep the heading, draft, suggestion strip and letter keys visible.
+If using focus, include the draft and keyboard in the control area.
+The Mac checks new video after each intermediate release. A visible
+edit and an unchanged keyboard allow the next letter without a separate
+text recognition pass. Recheck the heading and visible keys at word
+boundaries. A candidate must match exactly once in the suggestion strip.
+Before another word, the draft above the keyboard must show the selected
+suffix. No candidate is inferred from its position.
+
+`taps` counts confirmed releases, including any candidate taps. The
+`timing` object separates `touch_ms` spent waiting for touch receipts,
+`observation_ms` spent checking input and `feedback_ms` for the final
+view. Check the returned view for the actual result. A partial or
+uncertain action stops there. Never repeat a spelling after a timeout.
+Use `read` to resolve the result. Sending is always a separate decision.
 
 For a single deliberate keyboard touch, supply `key` with the latest
 `revision`, the same kind of `anchor` and one normalized `point` on the

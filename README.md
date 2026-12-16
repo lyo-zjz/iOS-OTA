@@ -13,11 +13,13 @@ In one physical-device demo an agent installed Instagram from the App Store over
 [Control](docs/control.md) runs on your Mac. Receive [live screen changes](docs/control.md#live-observation)
 while controlling the phone over a single agent connection. Interact with a [live browser
 view](docs/control.md#local-browser), inspect accessible controls without
-video, or use Vision for on-demand reads. Control 2.19.0 can return the
+video, or use Vision for on-demand reads. Control 2.20.0 can return the
 [next screen with an action](docs/control.md#feedback-for-agents) as compact
 text or a scaled image. Feedback sessions also support
 [typing on the visible iPhone keyboard](docs/control.md#phone-keyboard)
-with a fresh screen check between touches. Control reports wireless
+with a fresh screen check between touches. Enter multiple Pinyin words
+in one request, checking the exact candidate and draft as you go.
+Submission stays separate. Control reports wireless
 receiver and decoder measurements alongside OCR in the live session.
 It uses PP-OCRv6 Small
 on the Mac to read and follow text in the live video, with the Apple Neural
@@ -161,4 +163,7 @@ iOS 27 可以使用 [Swipe](docs/remote-capture.md#swipe) 在当前配对隧道�
 在每次操作后接收最新稳定画面的文字和坐标。判断图标、开关或选中状态时可选
 `--live --feedback image`。每次只执行当前选择的动作。收到新画面后核对结果，再决定下一步。
 
-<!-- Documentation revision: 1.12.0 -->
+在系统拼音键盘上，[一次输入多个词](docs/control.md#phone-keyboard)时，Mac
+逐键核对新画面，选词前检查候选，继续下一个词前核对草稿。发送需要单独操作。
+
+<!-- Documentation revision: 1.13.0 -->
