@@ -30,6 +30,9 @@ func (c *controller) exchange(ctx context.Context, action linkcore.VideoAction) 
 	case <-ctx.Done():
 		return linkcore.Response{}, errTimeout
 	case c.actions <- action:
+		if action.Action != "tree" && action.Action != "screenshot" && action.Action != "launch.tree" {
+			c.presented = nil
+		}
 	}
 	select {
 	case <-ctx.Done():
@@ -152,8 +155,11 @@ func (c *controller) launch(ctx context.Context, raw []byte) (any, error) {
 		p.Expect != nil && (!p.Expect.valid() || visual && c.feedback == "") {
 		return nil, errParams
 	}
+	if c.feedback != "" && c.live.focus.Load() != nil {
+		c.setFocus(nil)
+	}
 	if visual {
-		before, err := c.live.read(time.Time{})
+		before, err := c.live.current(ctx)
 		if err != nil {
 			return nil, err
 		}

@@ -137,9 +137,13 @@ func (g *grid) changed(h *grid, box rect) bool {
 	return false
 }
 
+func (o *observation) sameSurface(next *observation) bool {
+	return o != nil && next != nil && o.Generation == next.Generation && o.focus == next.focus &&
+		o.Width == next.Width && o.Height == next.Height && o.Frame <= next.Frame
+}
+
 func (o *observation) sameScreen(next *observation) bool {
-	return o.Generation == next.Generation && o.Width == next.Width && o.Height == next.Height &&
-		o.Frame <= next.Frame && !o.grid.changed(&next.grid, rect{0, 0, 1, 1})
+	return o.sameSurface(next) && !o.grid.changed(&next.grid, rect{0, 0, 1, 1})
 }
 
 func (c *controller) unchanged(o *observation, target rect) bool {

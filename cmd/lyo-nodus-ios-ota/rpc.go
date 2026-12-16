@@ -293,9 +293,7 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 			} else if !f.valid() {
 				return nil, errParams
 			}
-			c.presented = nil
-			c.live.focus.Store(f)
-			c.live.stable.Store(nil)
+			c.setFocus(f)
 		}
 		if r.Method == "stop" {
 			return true, nil
@@ -456,11 +454,13 @@ func (current *observation) authorizes(revision uint64, point ...[]float64) erro
 func (c *controller) perform(ctx context.Context, r rpcRequest) (any, error) {
 	var check actionCheck
 	var target selector
+	var anchor string
 	var revision *uint64
 	a := linkcore.VideoAction{Action: r.Method}
 	if r.Method == "tap" {
 		var p struct {
 			selector
+			Anchor   *string   `json:"anchor,omitempty"`
 			Point    []float64 `json:"point,omitempty"`
 			Revision *uint64   `json:"revision,omitempty"`
 			actionCheck
@@ -468,6 +468,12 @@ func (c *controller) perform(ctx context.Context, r rpcRequest) (any, error) {
 		if !strictObject(r.Params, &p) || (p.selector != selector{}) == (p.Point != nil) ||
 			(p.Point == nil && !p.valid()) {
 			return nil, errParams
+		}
+		if p.Anchor != nil {
+			if c.feedback == "" || p.Revision == nil || p.Text == "" || normalized(*p.Anchor) == "" || len(*p.Anchor) > 256 {
+				return nil, errParams
+			}
+			anchor = *p.Anchor
 		}
 		a.Point = p.Point
 		revision = p.Revision
@@ -508,7 +514,12 @@ func (c *controller) perform(ctx context.Context, r rpcRequest) (any, error) {
 		}
 	}
 	if target.valid() {
-		before, err := c.query(ctx, target, time.Time{})
+		var before *observation
+		if anchor != "" {
+			before, err = c.live.current(ctx)
+		} else {
+			before, err = c.query(ctx, target, time.Time{})
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -524,6 +535,12 @@ func (c *controller) perform(ctx context.Context, r rpcRequest) (any, error) {
 		}
 		if !target.native() && item.Confidence < 0.5 {
 			return nil, errors.New("low_confidence")
+		}
+		if anchor != "" {
+			if !c.anchoredTap(*revision, anchor, target, before) {
+				return nil, errStale
+			}
+			revision = &before.Revision
 		}
 		if !c.unchanged(before, item.Bounds) {
 			return nil, errStale
@@ -550,6 +567,7 @@ func (c *controller) send(ctx context.Context, a linkcore.VideoAction, expect *s
 	case <-ctx.Done():
 		return nil, errStale
 	case c.actions <- a:
+		c.presented = nil
 	}
 	result := actionResult{Outcome: "unknown", Reason: "receipt_unavailable"}
 	select {
@@ -568,6 +586,7 @@ func (c *controller) send(ctx context.Context, a linkcore.VideoAction, expect *s
 
 func (c *controller) verify(ctx context.Context, result actionResult, expect *selector, timeout time.Duration, at time.Time) actionResult {
 	result.releasedAt = at
+	result.Reason = ""
 	if expect == nil {
 		result.Outcome = "sent"
 		return result

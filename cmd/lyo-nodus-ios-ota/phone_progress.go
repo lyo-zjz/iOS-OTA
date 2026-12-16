@@ -56,11 +56,6 @@ func (old *editorStrip) changed(current *editorStrip, focus *controlFocus) bool 
 	return false
 }
 
-func sameKeyboardSurface(a, b *observation) bool {
-	return a != nil && b != nil && a.Generation == b.Generation && a.focus == b.focus &&
-		a.Width == b.Width && a.Height == b.Height && a.Frame <= b.Frame
-}
-
 // A word boundary needs an actual, changed draft. Text in the candidate
 // strip or an earlier line of the conversation cannot satisfy the check.
 func (k phoneLayout) draftEcho(before, now *observation, suffix string) bool {
@@ -83,7 +78,7 @@ func (k phoneLayout) draftEcho(before, now *observation, suffix string) bool {
 // checked against the observed layout, including the next key. Wait out a
 // key preview without treating it as a successful edit.
 func (k phoneLayout) progress(layout, before, now *observation, anchor rect, next []float64) (bool, error) {
-	if !sameKeyboardSurface(layout, now) || !sameKeyboardSurface(before, now) || before.Frame >= now.Frame || len(next) != 2 ||
+	if !layout.sameSurface(now) || !before.sameSurface(now) || before.Frame >= now.Frame || len(next) != 2 ||
 		layout.grid.changed(&now.grid, anchor) {
 		return false, errStale
 	}

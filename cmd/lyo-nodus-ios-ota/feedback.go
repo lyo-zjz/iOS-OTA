@@ -8,6 +8,33 @@ import (
 
 const feedbackWait = 1500 * time.Millisecond
 
+// Wait for a usable current reading without publishing it or encoding
+// a preview. A pending recognition can complete during this request.
+func (l *liveFeed) current(ctx context.Context) (*observation, error) {
+	return l.waitReading(ctx, 0, time.Time{}, nil)
+}
+
+func (l *liveFeed) waitReading(ctx context.Context, revision uint64, after time.Time, accept func(*observation) bool) (*observation, error) {
+	wait, stop := context.WithTimeout(ctx, feedbackWait)
+	defer stop()
+	for wait.Err() == nil {
+		known := l.stable.Load()
+		if known != nil && known.Revision > revision && known.Received.After(after) {
+			if o, err := l.read(after); err == nil && o.Revision > revision && (accept == nil || accept(o)) {
+				return o, nil
+			}
+		}
+		select {
+		case <-wait.Done():
+			return nil, errTimeout
+		case <-l.stopped:
+			return nil, errStale
+		case <-l.updates:
+		}
+	}
+	return nil, errTimeout
+}
+
 // Only requested replies carry screen contents. Keep one representation,
 // with coordinates normalized to the full live picture.
 type feedbackView struct {

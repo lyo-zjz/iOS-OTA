@@ -2,13 +2,100 @@ package main
 
 import (
 	"context"
-	"github.com/zjz-connect/ios-ota/internal/linkcore"
 	"testing"
 	"time"
+
+	"github.com/zjz-connect/ios-ota/internal/linkcore"
 )
 
 func sampleFocus() *controlFocus {
 	return &controlFocus{Anchor: "Editor", Heading: []float64{.2, .04, .6, .07}, Area: []float64{0, .64, 1, .34}}
+}
+
+func TestHeadingTapUsesOnlyTheLastDeliveryAndCurrentLabels(t *testing.T) {
+	c, now := fixtureLive(t)
+	c.feedback = "text"
+	now.Items = []element{phoneLabel("Settings", .2, .14), phoneLabel("General", .25, .43)}
+	old := *now
+	old.Items = append([]element(nil), now.Items...)
+	old.Revision = 2
+	old.Frame = 0
+	// An unrelated row changed while the agent was deciding.
+	for i := 0; i < 35; i++ {
+		old.grid[48*cols+10+i] ^= 128
+	}
+	c.presented = &old
+	goTap := func(body string) (any, error) {
+		ctx, stop := context.WithTimeout(t.Context(), time.Second)
+		defer stop()
+		return c.execute(ctx, rpcRequest{Method: "tap", Params: []byte(body)})
+	}
+	for _, bad := range []string{
+		`{"revision":2,"text":"General"}`,
+		`{"revision":1,"anchor":"Settings","text":"General"}`,
+		`{"revision":2,"anchor":"General","text":"General"}`,
+		`{"revision":2,"anchor":"General","text":"Settings"}`,
+		`{"revision":2,"anchor":"Settings","point":[0.25,0.43]}`,
+		`{"revision":2,"anchor":"Settings","label":"General"}`,
+		`{"anchor":"Settings","text":"General"}`,
+	} {
+		if _, err := goTap(bad); err == nil || len(c.actions) > 0 {
+			t.Fatal("unsafe tap", bad)
+		}
+	}
+	const good = `{"revision":2,"anchor":"Settings","text":"General"}`
+	for _, change := range []func(*observation){
+		func(o *observation) { o.Generation++ },
+		func(o *observation) { o.focus = sampleFocus() },
+		func(o *observation) { o.Items[1].Bounds[1] += .02 },
+		func(o *observation) { o.Items[0].Bounds[0] += .04 },
+		func(o *observation) { o.Items[0].Confidence = .1 },
+		func(o *observation) { o.Items[1].Disabled = true },
+		func(o *observation) { o.Items[1].Secure = true },
+		func(o *observation) { o.Items = append(o.Items, o.Items[0]) },
+		func(o *observation) { o.Items = append(o.Items, o.Items[1]) },
+		func(o *observation) { o.grid[82*cols+23] ^= 129; o.grid[82*cols+24] ^= 129 },
+	} {
+		altered := old
+		altered.Items = append([]element(nil), old.Items...)
+		change(&altered)
+		c.presented = &altered
+		if _, err := goTap(good); err != errStale || len(c.actions) > 0 {
+			t.Fatal("unseen or changed label accepted", err)
+		}
+	}
+	c.presented = &old
+	lift := time.Now()
+	c.receipts <- linkcore.Response{Generation: c.generation, Swipe: &linkcore.SwipeReceipt{ReleasedAt: &lift}}
+	result, err := goTap(good)
+	if err != nil || result.(actionResult).Outcome != "sent" || c.presented != nil || len(c.actions) != 1 {
+		t.Fatal(result, err)
+	}
+	if a := <-c.actions; a.Action != "tap" || len(a.Point) != 2 || a.Point[0] != .25 || a.Point[1] != .43 {
+		t.Fatal(a)
+	}
+	if _, err := goTap(good); err != errStale || len(c.actions) != 0 {
+		t.Fatal("reused a prior decision", err)
+	}
+}
+
+func TestLaunchDropsOldFocusAndConfirmsNewLabel(t *testing.T) {
+	c, o := fixtureLive(t)
+	c.feedback = "text"
+	f := sampleFocus()
+	c.live.focus.Store(f)
+	c.presented = o
+	sent := time.Now()
+	c.receipts <- linkcore.Response{OK: true, Event: "control_reply", Generation: c.generation, Input: &linkcore.InputResult{Outcome: "sent", At: sent}}
+	r, err := c.launch(t.Context(), []byte(`{"bundle_identifier":"dev.lyo.control-fixture"}`))
+	if err != nil || r.(actionResult).Outcome != "sent" || c.presented != nil || c.live.focus.Load() != nil || c.live.stable.Load() != nil || len(c.actions) != 1 {
+		t.Fatal(r, err)
+	}
+	c.live.stable.Store(o)
+	verified := c.verify(t.Context(), actionResult{Outcome: "unknown", Reason: "receipt_unavailable"}, &selector{Text: "Play"}, time.Second, o.Received.Add(-time.Millisecond))
+	if !verified.Verified || verified.Outcome != "done" || verified.Reason != "" {
+		t.Fatal(verified)
+	}
 }
 
 func TestFocusResistsOnlyUnrelatedMotion(t *testing.T) {

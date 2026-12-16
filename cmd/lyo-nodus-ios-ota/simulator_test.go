@@ -238,7 +238,7 @@ func TestControlFixtureSimulator(t *testing.T) {
 	frames := reader(hevc)
 	start(hevc)
 	start(raw)
-	if err = relaySimulator(ctx, conn, dec, frames, screen, input, replies); err != nil {
+	if err = relaySimulator(ctx, conn, dec, frames, simulatorControl{id, screen, input, replies}); err != nil {
 		t.Fatal(err)
 	}
 	if err = cli.Wait(); err != nil {
@@ -246,7 +246,45 @@ func TestControlFixtureSimulator(t *testing.T) {
 	}
 }
 
-func relaySimulator(ctx context.Context, conn io.Writer, dec *json.Decoder, frames io.Reader, screen simulatorScreen, keys io.Writer, replies *json.Decoder) error {
+type simulatorControl struct {
+	id      string
+	screen  simulatorScreen
+	keys    io.Writer
+	replies *json.Decoder
+}
+
+func (s simulatorControl) perform(ctx context.Context, a linkcore.VideoAction) (linkcore.Response, error) {
+	start := time.Now().UTC()
+	if a.Action == "launch" && a.ValidInput(false) {
+		response := linkcore.Response{Generation: 1, Event: "control_reply"}
+		if err := exec.CommandContext(ctx, "xcrun", "simctl", "launch", s.id, a.BundleIdentifier).Run(); err != nil {
+			response.ErrorCode = "launch_unverified"
+			return response, nil
+		}
+		response.OK = true
+		response.Input = &linkcore.InputResult{Outcome: "sent", At: time.Now().UTC()}
+		return response, nil
+	}
+	command, err := s.screen.gesture(a)
+	if err != nil {
+		return linkcore.Response{}, err
+	}
+	if _, err = fmt.Fprintln(s.keys, command); err != nil {
+		return linkcore.Response{}, fmt.Errorf("write gesture: %w", err)
+	}
+	var reply simulatorReply
+	if err := s.replies.Decode(&reply); err != nil {
+		return linkcore.Response{}, fmt.Errorf("read gesture: %w", err)
+	}
+	if reply.DidError || reply.Data.Result.Outcome != "completed" {
+		return linkcore.Response{}, fmt.Errorf("%s outcome %q: %s %s", a.Action, reply.Data.Result.Outcome, reply.Error.Code, reply.Error.Message)
+	}
+	at := time.Now().UTC()
+	fmt.Fprintf(os.Stderr, "Simulator %s %d ms\n", a.Action, at.Sub(start).Milliseconds())
+	return linkcore.Response{OK: true, Event: "video_gesture", Generation: 1, Swipe: &linkcore.SwipeReceipt{StartedAt: &start, ReleasedAt: &at}}, nil
+}
+
+func relaySimulator(ctx context.Context, conn io.Writer, dec *json.Decoder, frames io.Reader, sim simulatorControl) error {
 	// Only this loop writes the header and frame bytes. Never block the
 	// video reader on a tap or interleave a receipt inside an access unit.
 	pictures := make(chan []byte, 1)
@@ -284,28 +322,11 @@ func relaySimulator(ctx context.Context, conn io.Writer, dec *json.Decoder, fram
 				}
 				return
 			}
-			command, err := screen.gesture(a)
+			receipt, err := sim.perform(ctx, a)
 			if err != nil {
-				inputError <- fmt.Errorf("invalid %q: %w", a.Action, err)
+				inputError <- err
 				return
 			}
-			start := time.Now().UTC()
-			if _, err = fmt.Fprintln(keys, command); err != nil {
-				inputError <- fmt.Errorf("write gesture: %w", err)
-				return
-			}
-			var reply simulatorReply
-			if err := replies.Decode(&reply); err != nil {
-				inputError <- fmt.Errorf("read gesture: %w", err)
-				return
-			}
-			if reply.DidError || reply.Data.Result.Outcome != "completed" {
-				inputError <- fmt.Errorf("%s outcome %q: %s %s", a.Action, reply.Data.Result.Outcome, reply.Error.Code, reply.Error.Message)
-				return
-			}
-			at := time.Now().UTC()
-			fmt.Fprintf(os.Stderr, "Simulator %s %d ms\n", a.Action, at.Sub(start).Milliseconds())
-			receipt := linkcore.Response{OK: true, Event: "video_gesture", Generation: 1, Swipe: &linkcore.SwipeReceipt{StartedAt: &start, ReleasedAt: &at}}
 			select {
 			case <-ctx.Done():
 				return

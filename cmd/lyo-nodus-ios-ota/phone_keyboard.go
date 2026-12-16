@@ -131,7 +131,7 @@ func phoneKeys(o *observation) (phoneLayout, bool) {
 // gestures stay revision-strict. Never mask a change to the keys, header,
 // field contents elsewhere on screen, or a different generation.
 func keyboardContext(previous, current *observation, k phoneLayout) bool {
-	if !sameKeyboardSurface(previous, current) {
+	if !previous.sameSurface(current) {
 		return false
 	}
 	left, right, top, bottom := cols, -1, rows, -1
@@ -229,25 +229,8 @@ func (k phoneLayout) edited(before, now *observation) bool {
 	}
 	return count >= 3 && right-left >= 2
 }
-func (c *controller) phoneRead(ctx context.Context, before *observation, after time.Time, k phoneLayout) (*observation, error) {
-	wait, stop := context.WithTimeout(ctx, feedbackWait)
-	defer stop()
-	for wait.Err() == nil {
-		known := c.live.stable.Load()
-		if known != nil && (before == nil || known.Revision > before.Revision && known.Received.After(after)) {
-			if o, err := c.live.read(after); err == nil && (before == nil || k.edited(before, o)) {
-				return o, nil
-			}
-		}
-		select {
-		case <-wait.Done():
-			return nil, errTimeout
-		case <-c.live.stopped:
-			return nil, errStale
-		case <-c.live.updates:
-		}
-	}
-	return nil, errTimeout
+func (k phoneLayout) waitEdit(ctx context.Context, l *liveFeed, before *observation, after time.Time) (*observation, error) {
+	return l.waitReading(ctx, before.Revision, after, func(o *observation) bool { return k.edited(before, o) })
 }
 
 type phoneEntry struct {
@@ -271,7 +254,6 @@ func (e *phoneEntry) tap(ctx context.Context, point []float64) error {
 		return err
 	}
 	e.dispatched = true
-	e.c.presented = nil
 	stroke := sent.(actionResult)
 	e.result.Sent = stroke.Sent
 	e.result.releasedAt = stroke.releasedAt
@@ -285,7 +267,7 @@ func (e *phoneEntry) tap(ctx context.Context, point []float64) error {
 func (e *phoneEntry) check(o *observation, point []float64, strip *editorStrip) error {
 	k, ok := phoneKeys(o)
 	a, match := e.request.anchor(o, k)
-	if !ok || !match || !sameKeyboardSurface(e.first, o) || !e.layout.same(k) ||
+	if !ok || !match || !e.first.sameSurface(o) || !e.layout.same(k) ||
 		e.first.grid.changed(&o.grid, e.anchor) || math.Abs(a.Bounds[1]-e.anchor[1]) > .01 {
 		return errStale
 	}
@@ -355,7 +337,7 @@ func (e *phoneEntry) enter(ctx context.Context, o *observation) error {
 			return err
 		}
 		// The candidate needs new recognition for the final letter.
-		candidatesView, err := e.c.phoneRead(ctx, last, e.result.releasedAt, e.layout)
+		candidatesView, err := e.layout.waitEdit(ctx, e.c.live, last, e.result.releasedAt)
 		if err != nil {
 			return err
 		}
@@ -375,7 +357,7 @@ func (e *phoneEntry) enter(ctx context.Context, o *observation) error {
 		}
 		if i+1 < len(words) {
 			committed += candidates[i]
-			o, err = e.c.phoneRead(ctx, candidatesView, e.result.releasedAt, k)
+			o, err = k.waitEdit(ctx, e.c.live, candidatesView, e.result.releasedAt)
 			if err != nil {
 				return err
 			}
@@ -410,7 +392,7 @@ func (c *controller) phoneInput(ctx context.Context, req rpcRequest) (any, error
 	if f := initial.focus; f != nil && strings.Contains(p.Value, " ") && f.Area[1]+2.0/rows > layout.draftBottom() {
 		return nil, errors.New("draft_outside_focus")
 	}
-	o, err := c.phoneRead(ctx, nil, time.Time{}, layout)
+	o, err := c.live.current(ctx)
 	if err != nil || !keyboardContext(initial, o, layout) {
 		return nil, errStale
 	}
