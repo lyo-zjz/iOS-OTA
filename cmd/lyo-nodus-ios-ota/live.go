@@ -28,6 +28,7 @@ type liveFeed struct {
 	updates     chan screenUpdate
 	stopped     chan struct{}
 	stable      atomic.Pointer[observation]
+	focus       atomic.Pointer[controlFocus]
 	target      atomic.Pointer[selector]
 
 	sampled, full, regional           atomic.Uint64
@@ -112,7 +113,7 @@ func (l *liveFeed) read(after time.Time) (*observation, error) {
 // one buffer until it finishes reading text or encoding a preview.
 func (l *liveFeed) checkedSample(after time.Time) (*imageSample, error) {
 	known := l.stable.Load()
-	if known == nil || known.Generation != l.generation {
+	if known == nil || known.Generation != l.generation || known.focus != l.focus.Load() {
 		return nil, errStale
 	}
 	s, err := l.display.sample(l.generation)
@@ -123,6 +124,7 @@ func (l *liveFeed) checkedSample(after time.Time) (*imageSample, error) {
 		s.release()
 		return nil, errStale
 	}
+	s.screen.limitTo(known.focus)
 	if _, changed := changes(known, &s.screen); changed {
 		s.release()
 		return nil, errStale
@@ -193,6 +195,12 @@ func (l *liveFeed) run(ctx context.Context) {
 }
 
 func (p *liveLoop) sample(now time.Time) {
+	focus := p.focus.Load()
+	if p.last != nil && p.last.focus != focus {
+		p.stable.Store(nil)
+		p.last, p.base = nil, nil
+		p.next = time.Time{}
+	}
 	var seq uint64
 	if p.last != nil {
 		seq = p.last.Frame
@@ -214,6 +222,7 @@ func (p *liveLoop) sample(now time.Time) {
 		return
 	}
 	if s != nil {
+		s.screen.limitTo(focus)
 		defer func() {
 			if s != nil {
 				s.release()
@@ -384,7 +393,7 @@ func (p *liveLoop) complete(pass livePass) {
 		p.next = time.Time{}
 		p.budget = previewBudget{}
 	}
-	if pass.err == errStale || p.last == nil || p.last.Width != o.Width || p.last.Height != o.Height {
+	if pass.err == errStale || p.last == nil || o.focus != p.focus.Load() || o.focus != p.last.focus || p.last.Width != o.Width || p.last.Height != o.Height {
 		p.discarded.Add(1)
 		return
 	}
@@ -413,6 +422,7 @@ func (p *liveLoop) complete(pass livePass) {
 		return
 	}
 	current.release()
+	current.screen.limitTo(o.focus)
 	if _, changed := changes(o, &current.screen); changed || time.Since(p.changed) < quietPeriod {
 		p.discarded.Add(1)
 		return
@@ -431,7 +441,7 @@ func (p *liveLoop) complete(pass livePass) {
 			return
 		}
 	}
-	current.screen.Items = items
+	current.screen.Items = o.focus.elements(items)
 	p.label, p.check = nil, nil
 	current.screen.Revision = p.settled.Add(1)
 	current.screen.settledAt = time.Now()

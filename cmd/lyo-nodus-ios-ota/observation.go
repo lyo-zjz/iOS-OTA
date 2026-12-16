@@ -51,6 +51,7 @@ type observation struct {
 	Items      []element `json:"items"`
 	grid       grid
 	settledAt  time.Time
+	focus      *controlFocus
 }
 
 type selector struct {
@@ -150,6 +151,7 @@ func (c *controller) unchanged(o *observation, target rect) bool {
 		return false
 	}
 	defer s.release()
+	s.screen.limitTo(o.focus)
 	return o.fresh() && o.sameScreen(&s.screen) &&
 		(target == rect{} || !o.grid.changed(&s.screen.grid, target))
 }

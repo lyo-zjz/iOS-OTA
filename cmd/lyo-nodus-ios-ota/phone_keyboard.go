@@ -281,7 +281,7 @@ func (c *controller) phoneInput(ctx context.Context, req rpcRequest) (any, error
 		if key == nil {
 			return fail(errors.New("candidate_not_visible"))
 		}
-		if err := c.checkRevision(&o.Revision); err != nil {
+		if err := c.checkRevision(&o.Revision, key); err != nil {
 			return fail(err)
 		}
 		sent, e := c.send(ctx, linkcore.VideoAction{Action: "tap", Point: key}, nil, 0)

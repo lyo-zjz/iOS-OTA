@@ -271,10 +271,24 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 		return c.live.stats(), nil
 	case "stop", "read", "tree":
 		var options struct {
-			Source string `json:"source,omitempty"`
+			Source string        `json:"source,omitempty"`
+			Focus  *controlFocus `json:"focus,omitempty"`
 		}
 		if !strictObject(r.Params, &options) || options.Source != "" && (r.Method != "read" || !c.native || options.Source != "vision") {
 			return nil, errParams
+		}
+		if f := options.Focus; f != nil {
+			if r.Method != "read" || c.feedback == "" {
+				return nil, errParams
+			}
+			if f.Anchor == "" && f.Area == nil && f.Heading == nil {
+				f = nil
+			} else if !f.valid() {
+				return nil, errParams
+			}
+			c.presented = nil
+			c.live.focus.Store(f)
+			c.live.stable.Store(nil)
 		}
 		if r.Method == "stop" {
 			return true, nil
@@ -288,6 +302,15 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 		if c.feedback != "" {
 			if view := c.nextView(ctx, 0, time.Time{}); view != nil {
 				return view, nil
+			}
+			if c.feedback == "image" && ctx.Err() == nil {
+				c.presented = nil
+				if s, e := c.display.sample(c.generation); e == nil {
+					defer s.release()
+					if preview := s.feedbackView("image"); preview != nil {
+						return preview, nil
+					}
+				}
 			}
 			return nil, errTimeout
 		}
@@ -395,7 +418,7 @@ type actionCheck struct {
 
 // Live clients must name the settled screen they were looking at. Check once
 // more after potentially slow accessibility reads, right before dispatch.
-func (c *controller) checkRevision(revision *uint64) error {
+func (c *controller) checkRevision(revision *uint64, point ...[]float64) error {
 	if c.live == nil {
 		if revision != nil {
 			return errParams
@@ -408,6 +431,9 @@ func (c *controller) checkRevision(revision *uint64) error {
 	current, err := c.live.read(time.Time{})
 	if err != nil || current.Revision != *revision {
 		return errStale
+	}
+	if f := current.focus; f != nil && (len(point) != 1 || !f.admits(current, point[0])) {
+		return errors.New("control_outside_focus")
 	}
 	return nil
 }
@@ -498,7 +524,7 @@ func (c *controller) perform(ctx context.Context, r rpcRequest) (any, error) {
 	if a.Validate() != nil {
 		return nil, errParams
 	}
-	if err := c.checkRevision(revision); err != nil {
+	if err := c.checkRevision(revision, a.Point); err != nil {
 		return nil, err
 	}
 	return c.send(ctx, a, check.Expect, timeout)
