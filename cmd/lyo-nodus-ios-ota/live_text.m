@@ -7,7 +7,7 @@
 // Only the private Control worker calls this file, serially. Both models,
 // their inputs and the bounded work buffers live for that worker's lifetime.
 enum {
-    mapWidth = 640, mapHeight = 1280, maxPixels = mapWidth * mapHeight,
+    mapWidth = 640, portraitHeight = 1280, maxPixels = mapWidth * portraitHeight,
     lineWidth = 320, lineHeight = 48, steps = 40, features = 120, classes = 18710
 };
 
@@ -60,7 +60,7 @@ static BOOL loadNetworks(void) {
     stage = "load_detector";
     NSURL *det = [NSURL fileURLWithPath:@"det.mlmodelc" isDirectory:YES];
     MLModel *model = [MLModel modelWithContentsOfURL:det configuration:config error:NULL];
-    if (!bindInput(&detector, model, mapWidth, mapHeight)) return NO;
+    if (!bindInput(&detector, model, mapWidth, neuralEngine ? portraitHeight : mapWidth)) return NO;
     stage = "load_reader";
     NSURL *rec = [NSURL fileURLWithPath:@"rec.mlmodelc" isDirectory:YES];
     model = [MLModel modelWithContentsOfURL:rec configuration:config error:NULL];
@@ -258,14 +258,14 @@ NSArray *control_live_lines(const uint8_t *pixels, int width, int height) {
         ready = loadAlphabet() && loadHead() && loadNetworks();
     });
     if (!ready || !pixels || width < 1 || height < 1) return nil;
-    double scale = MIN((double)mapWidth / width, (double)mapHeight / height);
+    double scale = MIN((double)detector.width / width, (double)detector.height / height);
     int w = MAX(32, (int)round(width * scale / 32) * 32);
     int h = MAX(32, (int)round(height * scale / 32) * 32);
     if (!prepareInput(&detector, pixels, width, width, height, w, h)) return nil;
     CGRect boxes[512];
     CGRect *regions = boxes;
     __block int count = 0;
-    BOOL ok = predict(&detector, @"prob", mapHeight, mapWidth, ^(Output map) {
+    BOOL ok = predict(&detector, @"prob", detector.height, detector.width, ^(Output map) {
         memset(foreground, 0, w * h);
         for (int y = 1; y < h - 1; ++y) {
             for (int x = 1; x < w - 1; ++x) {

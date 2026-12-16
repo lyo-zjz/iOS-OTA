@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.16.3 · 2026-12-15
+Revision 2.16.4 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -166,14 +166,15 @@ unavailable). `worker_restarts` counts worker restart attempts. These counters
 exclude the phone, the bridge and independent system processes.
 Send `stop` to end the operation. The client chooses every action.
 
-Control 2.16.2 uses [PP-OCRv6 Small](https://www.paddleocr.ai/latest/en/version3.x/algorithm/PP-OCRv6/PP-OCRv6.html)
+Control 2.16.3 uses [PP-OCRv6 Small](https://www.paddleocr.ai/latest/en/version3.x/algorithm/PP-OCRv6/PP-OCRv6.html)
 for local live recognition. `control --prepare`, `control --check` and live
 `stats` report `live_model` and `live_compute_units`. Control requests
 `cpuAndNeuralEngine` when Core ML exposes an Apple Neural Engine and
 `cpuOnly` on hosts without one. Core ML schedules individual operations.
-The worker keeps the detector input shape fixed as it alternates between
-full screens and scrolling regions. The final text classification runs
-on the CPU.
+The worker uses a fixed detector input of 640 by 1280 with the Neural
+Engine enabled or 640 by 640 to limit CPU memory use on other hosts.
+It crops each line from the original luminance band. The final text
+classification runs on the CPU.
 
 `live_languages` in the two checks lists the model's advertised coverage
 for Simplified Chinese, Traditional Chinese, English, Japanese and 46
