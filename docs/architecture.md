@@ -1,8 +1,8 @@
 # iOS OTA Architecture
 
-Document revision: `2.12.4`
+Document revision: `2.13.0`
 
-Revised: `2026-12-15`
+Revised: `2026-12-16`
 
 ## Control
 
@@ -23,7 +23,13 @@ band per request. Pass no profile, pairing, control socket or input commands
 to the child. Never expose an OCR service. Prepare both resolutions with a
 synthetic bilingual image before requesting the display lease.
 
-Control 2.16.4 loads one PP-OCRv6 Small detector and recognizer per live
+Control 2.17.0 keeps one copy of the latest periodic video receiver report
+from the current display generation. Reading statistics requires no extra
+stream or round trip. Statistics cannot advance the screen revision or
+confirm a quiet image. A synchronous VideoToolbox drop or missing output
+fails that decode before any frame number, pixels or input target can advance.
+
+Control 2.17.0 loads one PP-OCRv6 Small detector and recognizer per live
 worker. Select CPU and Neural Engine when available, or CPU on a host
 without an exposed Neural Engine. Report the requested policy and model
 identity. Use scoped tensor access and honor the actual strides. Report

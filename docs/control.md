@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.16.5 · 2026-12-15
+Revision 2.17.0 · 2026-12-16
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -154,6 +154,15 @@ a live `tap`, `swipe` or `touch.down`. For example, if the current revision is
 If the screen changed, inspect the new state before choosing another action.
 Never replay the old input. A `touch.move` or `touch.up` continues the current
 contact. Use `stats` for decoder and recognition counters without screen text.
+Control 2.17.0 includes the last completed receiver interval in `video` once
+the first report arrives. Use `video.elapsed_ms`, `video.packets`,
+`video.media_bytes`, `video.frames`, `video.lost_packets` and
+`video.skipped_frames` from the same interval. For a measured rate, subtract
+two reports from the same session and divide the frame difference by the
+elapsed time difference in seconds. A repeated report has no new interval.
+The top-level `decoded` count can have advanced since the report.
+`discarded` and `failed` count obsolete and failed recognition passes.
+Check visual fidelity on a settled picture separately.
 The result includes the client's cumulative user and system CPU time in
 `cpu_us` and CPU time since stream startup in `stream_cpu_us`. Both
 include the recognition worker through its latest response or exit.
@@ -166,7 +175,7 @@ unavailable). `worker_restarts` counts worker restart attempts. These counters
 exclude the phone, the bridge and independent system processes.
 Send `stop` to end the operation. The client chooses every action.
 
-Control 2.16.4 uses [PP-OCRv6 Small](https://www.paddleocr.ai/latest/en/version3.x/algorithm/PP-OCRv6/PP-OCRv6.html)
+Control 2.17.0 uses [PP-OCRv6 Small](https://www.paddleocr.ai/latest/en/version3.x/algorithm/PP-OCRv6/PP-OCRv6.html)
 for local live recognition. `control --prepare`, `control --check` and live
 `stats` report `live_model` and `live_compute_units`. Control requests
 `cpuAndNeuralEngine` when Core ML exposes an Apple Neural Engine and

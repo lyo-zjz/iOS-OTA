@@ -1,7 +1,7 @@
 # Remote Capture
 
-Document revision: 2.3.0
-Revised: 2026-12-15
+Document revision: 2.4.0
+Revised: 2026-12-16
 Status: current iOS OTA capture contract
 
 The earlier preview preparation restriction is superseded by the activation
@@ -84,6 +84,11 @@ After fast page changes, require a readable target in a new frame
 before sending the next action. Neither a touch receipt nor a high
 frame rate proves the text has settled. Video can be lossy. Test both
 movement and subsequent text fidelity in one continuous operation.
+
+The first `video_ready` also reports the actual VideoToolbox selection
+in `hardware_decode` (null when unknown). A dropped output or a callback
+without an image ends the operation with `video_decode_failed`. The previous
+image cannot supply a new decoded frame. The paired daemon stays available.
 
 Measure setup to first decoded frame separately from warm interaction.
 Compare contact to observed screen change for matched controls. Count
