@@ -2,45 +2,55 @@
 
 <img src="design/Assets.xcassets/AppIcon.appiconset/ios-ota.png" width="88" height="88" alt="iOS OTA">
 
-iOS OTA keeps a persistent remote-control channel open between a Mac and a paired iPhone over a private network. Through that channel an agent can directly control the real phone: read its screen, choose where to tap or swipe, and see the result before deciding what to do next. The same connection carries signed app installs, native tests and live diagnostics.
+**Control a paired iPhone from a Mac across networks.** Start a session on Wi-Fi. Once it’s active, the Mac can stay home while the iPhone switches to 5G. An agent can read the screen, operate the phone and verify the result. The same connection supports signed app installs, XCTest and live diagnostics.
 
-In one physical-device demo an agent installed Instagram from the App Store over cellular. In another it opened Calculator from Control Center and used the screen returned after each gesture to work out the volume of a cone. [Watch both physical-device demos](https://lyo-zjz.github.io/projects/ios-ota/).
+[Setup](#setup) · [Control modes](#control-modes) · [Local Execution](#local-execution) · [Command examples](#command-examples) · [中文](#中文)
 
-[Setup](#setup) · [Command examples](#command-examples) · [中文](#中文)
+[Watch two real iPhone demos](https://lyo-zjz.github.io/projects/ios-ota/). In one, an agent installs Instagram from the App Store over cellular. In the other, it opens Calculator from Control Center and calculates the volume of a cone.
+
+## Control modes
+
+[Control 2.22.0](docs/control.md) runs on the Mac. Choose one interactive session at a time.
+
+| Mode | Flags | When to use it |
+| --- | --- | --- |
+| [Live](docs/control.md#live-observation) | `--live` | Watch the screen change and decide each gesture from the latest frame. |
+| [Native](docs/control.md#independent-native-control) | `--native` | Find controls by accessibility identifier or label, optionally narrowing by role. No video stream is needed. |
+| [Local Execution](#local-execution) | `--live --local-execution` | Give the Mac one goal. It checks fresh screen evidence after each gesture and returns the result in one reply. |
+
+Live recognizes text on the Mac with PP-OCRv6 Small, using the Neural Engine on supported hardware. Add [`--feedback text` or `--feedback image`](docs/control.md#feedback-for-agents) to receive the next view with each action. You can also [focus on a heading and control](docs/control.md#focus-on-controls) when other parts of the screen keep changing.
+
+In feedback sessions, the Mac can [type on the visible iPhone keyboard](docs/control.md#phone-keyboard). For Pinyin input it checks the candidate and draft before continuing to the next word. Sending is a separate action.
+
+## Local Execution
+
+After [setup](#setup), start an interactive session. Send one request at a time and keep standard input open until the reply arrives.
+
+```sh
+"$OTA" control --profile "$profile" --live --local-execution
+```
+
+| Goal | What the Mac verifies |
+| --- | --- |
+| `locate` | Finds one exact label in the list and stops without tapping it. |
+| `open` | Finds the row, taps once and checks for a new destination label specified by `expect`. |
+| `adjust` | Reads a label such as `Size 2` and checks that each tap changes the value by one unit toward the goal. |
+
+For example, on the **Select Region** screen, find **Canada** without changing the region. Check that the heading is unique in `ready.params.view` or the latest `read` result. Replace `3` with the revision from that view and send this JSON-RPC request as one line.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"locate","params":{"revision":3,"anchor":"Select Region","text":"Canada","direction":"down","max_swipes":5}}
+```
+
+The Mac stops if the heading moves, the target is ambiguous, scrolling stops making progress or the goal reaches its limit. Check `result.verified` before continuing. If a receipt is uncertain, read the screen again before deciding what to do. [See all goal parameters and examples](docs/control.md#local-execution).
 
 ## What the bridge provides
-
-[Control 2.22.0](docs/control.md) gives an agent three ways to operate a paired iPhone.
-They share one authenticated connection. Choose one interactive session at a time.
-
-| Mode | Use it for |
-| --- | --- |
-| Live (`--live`) | Inspect the moving picture and choose each action. |
-| Native (`--native`) | Address controls by identifier, label or role without streaming the display. |
-| [Local Execution](docs/control.md#local-execution) (`--live --local-execution`) | Give the Mac one bounded goal. It checks the visible heading and new screen after each gesture, and returns the outcome and final view. |
-
-[Control](docs/control.md) runs on your Mac. Receive [live screen changes](docs/control.md#live-observation)
-while controlling the phone over a single agent connection. Interact with a [live browser
-view](docs/control.md#local-browser), inspect accessible controls without
-video, or use Vision for on-demand reads. Control can return the
-[next screen with an action](docs/control.md#feedback-for-agents) as compact
-text or a scaled image. Feedback sessions also support
-[typing on the visible iPhone keyboard](docs/control.md#phone-keyboard)
-with a fresh screen check between touches. Enter multiple Pinyin words
-in one request, checking the exact candidate and draft as you go.
-Submission stays separate. [Check a heading and a named control together](docs/control.md#focus-on-controls)
-when unrelated content keeps changing. Control reports wireless
-receiver and decoder measurements alongside OCR in the live session.
-It uses PP-OCRv6 Small
-on the Mac to read and follow text in the live video, with the Apple Neural
-Engine enabled on supported hardware. Compare session
-IDs across network changes to distinguish a surviving connection from a new one.
 
 | Capability | What comes back from the phone |
 | --- | --- |
 | Install and verify | Xcode builds and signs a device `.app`. The bridge checks the signature, installs it, then reads back the bundle ID, version and build. All three must match. |
 | Run native tests | Run selected XCTest methods, a whole bundle, or an Xcode-generated `.xctestrun` plan against installed test products. The Mac receives JSON and JUnit results, the runner log and test attachments. |
-| [Video](docs/remote-capture.md#video) | Receive the paired iPhone display and send gestures while watching it. A live preview and an interactive terminal mode use the same local tunnel. No continuous background capture. |
+| [Video](docs/remote-capture.md#video) | Receive the paired iPhone display and send gestures while watching it. Use the preview, the terminal or the [local browser view](docs/control.md#local-browser) while the session is open. |
 | See and interact | Capture a full-resolution PNG and [swipe directly](docs/remote-capture.md#swipe) on iOS 27 using the active tunnel. The direct command requires no test runner. Control reads the current screen on the Mac. The older interactive demos used a signed runner. |
 | Target app controls | [Inspect controls, tap or type by accessibility ID, and check the resulting state](docs/remote-capture.md#targeting-app-controls) through the signed XCTest runner. |
 | Diagnose live behavior | Sample CPU and physical memory for a running app by PID. FPS and network observations are device-wide. The JSON stream ends with a summary of coverage and dropped samples. |
@@ -48,19 +58,19 @@ IDs across network changes to distinguish a surviving connection from a new one.
 
 ## How the connection works
 
-A local CLI submits requests to a macOS daemon through an owner-only Unix socket. The daemon verifies the paired device and keeps one authenticated Apple RemotePairing tunnel open. Installation, XCTest and Instruments use their respective device services over that tunnel.
+The Mac verifies the paired iPhone and maintains an authenticated Apple RemotePairing tunnel. The CLI talks to the macOS daemon through a Unix socket accessible only to its owner. Each Mac maintains its own session.
 
-The first connection needs the iPhone on Wi-Fi and both devices on the same Tailscale network. Once the bridge reports `active`, the phone can switch to cellular and keep the session. If the outer tunnel is lost, reconnect the phone to Wi-Fi to establish it again.
+- **Connect.** Keep the iPhone on Wi-Fi and both devices on the same Tailscale network. After initial pairing, the Mac and iPhone can be on different Wi-Fi networks.
+- **Switch to cellular.** Wait for `status` to report `active`. Compare the session ID before and after the switch to confirm the same tunnel survived.
+- **Recover.** If the tunnel closes and the iPhone stops accepting new RemotePairing connections, reconnect the phone to Wi-Fi. The daemon retries automatically. A fresh connection over cellular alone is not guaranteed.
+
+[Check session health](docs/control.md#connection-lifetime) with `doctor`. An existing session can still work when the phone no longer accepts new connections.
 
 ## Setup
 
-Use an Apple-silicon Mac with Xcode and its command line tools including
-`coremlcompiler`, an iPhone with Developer Mode enabled, and Tailscale
-on both devices. A development signing identity is needed to build your own apps and test runners.
+Use an Apple silicon Mac with Xcode and its command-line tools, including `coremlcompiler`. Enable Developer Mode on the iPhone and set up Tailscale on both devices. For interactive Control, use an unlocked iPhone in portrait on iOS 27 with the developer image available. Building your own apps and test runners requires a development signing identity.
 
-1. Build the CLI from the checkout. The build downloads the pinned Go toolchain,
-   applies the repository’s patch to `go-ios` and prepares the [local OCR models](docs/control.md#live-observation)
-   under the runtime root. Run these commands in the same shell.
+1. Build the CLI and prepare the [local OCR models](docs/control.md#live-observation). Run these commands in the same shell.
 
    ```sh
    git clone https://github.com/lyo-zjz/iOS-OTA.git
@@ -69,6 +79,7 @@ on both devices. A development signing identity is needed to build your own apps
    . ./.build/build-env.sh
    OTA="$candidate_binary"
    "$OTA" version
+   "$OTA" control --prepare
    ```
 
 2. Use an existing trusted RemotePairing record for this Mac and iPhone, or create one using the first-time pairing instructions below. Keep the record private.
@@ -114,11 +125,18 @@ on both devices. A development signing identity is needed to build your own apps
    "$OTA" configure --profile "$profile" --device-label "Development iPhone" \
      --remote-identifier "$PAIRING_ID" --target-tailnet-ip "$PHONE_TAILNET_IP" \
      --pair-record "$PAIR_RECORD"
-   "$OTA" doctor --profile "$profile"
    "$OTA" serve --profile "$profile"
    ```
 
-   Leave the daemon running. In a second terminal, set `OTA` and `profile` to the same paths, then run `"$OTA" status --profile "$profile"` and wait for `active`. For a persistent background service, stop the foreground daemon, run `./scripts/install.sh`, and use the executable path printed by the installer to run `launch-agent install --profile "$profile"`.
+4. Leave the daemon running. In a second terminal, set `OTA` and `profile` to the same paths. Wait for `status` to report `active` before checking the session and control services.
+
+   ```sh
+   "$OTA" status --profile "$profile"
+   "$OTA" doctor --profile "$profile"
+   "$OTA" control --profile "$profile" --check
+   ```
+
+For a persistent background service, stop the foreground daemon, run `./scripts/install.sh` and use the executable path printed by the installer to run `launch-agent install --profile "$profile"`.
 
 ## Command examples
 
@@ -148,8 +166,8 @@ Run these against an active bridge. Substitute your own signed build, bundle ID 
 ```
 
 For development, run `./scripts/test.sh` on an Apple-silicon Mac. It checks the
-pinned dependencies, runs the Go tests, race detector and `go vet`, then
-checks local bilingual recognition without using a phone. [Architecture](docs/architecture.md) · [Capture, XCTest and diagnostics](docs/remote-capture.md) · [License](LICENSE)
+build, runs the test suite, checks for data races, performs static analysis
+and verifies bilingual text recognition without using a phone. [Architecture](docs/architecture.md) · [Capture, XCTest and diagnostics](docs/remote-capture.md) · [License](LICENSE)
 
 [Launch and verify an app](docs/control.md#launch-and-verify) in the same
 session used for gestures, text entry and inspections. This avoids launching
@@ -157,32 +175,32 @@ a diagnostic sampler just to open an app.
 
 ## 中文
 
-三种控制方式共用同一条跨网连接。用 `--live` 看实时画面逐步操作，用
-`--native` 直接选择系统控件。用 [Local Execution](docs/control.md#local-execution)
-（`--live --local-execution`）给 Mac 一个目标，例如滚动到指定条目、打开条目并核对新页面，
-或根据当前读数调到目标值。每次操作都依据新画面决定，遇到歧义或回执不明就停止。
-输入沿用 iPhone 屏幕键盘，提交需要单独决定。
+**iOS OTA 让 Mac 跨网络控制已配对的 iPhone。** Mac 可以留在家里，iPhone 建立连接后可切到 5G。Agent 能读屏、操作并确认结果，也能复用这条连接安装已签名的 App、运行 XCTest 和查看性能数据。
 
-[Control](docs/control.md) 在 Mac 上运行命令。[`--live`](docs/control.md#live-observation) 使用本地 PP-OCRv6 Small 模型，从已解码的视频中识别文字、跟踪滚动位置，同时接收操作。支持 Apple 神经网络引擎的 Mac 会启用该硬件。首次构建需要 Xcode 的 `coremlcompiler`，运行时请保留模型目录。可通过 `control --prepare` 离线检查模型和计算配置。也可在[本机浏览器](docs/control.md#local-browser)操作手机、直接读取控件，或用 Vision 按需读屏。
+[查看真机演示](https://lyo-zjz.github.io/projects/ios-ota/) · [安装与配对](#setup) · [命令示例](#command-examples) · [Control 2.22.0](docs/control.md)
 
-在同一次实时控制中发送 `stats`，查看 `video.lost_packets` 和 `video.skipped_frames`。用 `decoded` 和 `hardware_decode` 确认解码情况。`discarded` 和 `failed` 只统计文字识别。
-跨网时可比较前后两次的会话 ID，确认手机继续使用原来的连接。
+### 三种控制模式
 
-[Video](docs/remote-capture.md#video) 按需接收 iPhone 的原生画面流。使用 `--preview` 在 Mac 上查看和操作，使用 `--control` 在终端读取当前帧和发送手势。使用麦克风或相机前请先结束画面共享。
+| 模式 | 启动参数 | 适用场景 |
+| --- | --- | --- |
+| [Live](docs/control.md#live-observation) | `--live` | 持续接收画面，按最新一帧决定下一步操作。 |
+| [Native](docs/control.md#independent-native-control) | `--native` | 按辅助功能标识符或标签查找控件，可用角色进一步筛选，无需开启视频。 |
+| [Local Execution](#local-execution) | `--live --local-execution` | Agent 给出目标，Mac 每操作一步就用新画面核验，完成或停止后统一返回结果。 |
 
-iOS OTA 在私有网络上持续维持 Mac 与已配对 iPhone 之间的远程控制通道。Agent 可以通过这条通道直接操控真机：读取当前屏幕，决定点哪里、怎样滑动，再根据回传画面继续操作。安装签名应用、运行原生 XCTest 和采集实时诊断也复用同一条通道。
+在 [Local Execution 示例](#local-execution) 中，`locate` 会沿列表向下查找 Canada，最多滑动五次。找到后就停下，不更改地区。使用 `open` 时，Mac 会点按目标一次，并核对新页面是否出现指定文字。`adjust` 适用于带整数读数的控件，每次只调整一个单位，再核对新值。
 
-iOS 27 可以使用 [Swipe](docs/remote-capture.md#swipe) 在当前配对隧道上直接滑动，无需在手机上安装程序，也不调用 XCTest。坐标从屏幕左上角开始，宽、高各按 0 到 1 换算。执行前确认当前页面，执行后再用截图核实结果。
+请求中的 `revision` 取自最近一次返回的画面，`anchor` 填当前页面上唯一可见的标题。遇到重名、标题移动、列表不再前进或达到上限时，Mac 会停止。先检查 `result.verified`，回执不明时重新读屏，避免重复操作。
 
-两个演示分别展示了通过 App Store 用蜂窝网络安装 Instagram，以及从控制中心打开计算器求圆锥体积。逐步交互使用单独签名的测试 runner 和 Mac 端控制器。首次建立隧道需要 iPhone 连上 Wi-Fi，连接建立后可以切换到蜂窝网络。[查看真机演示](https://lyo-zjz.github.io/projects/ios-ota/)。
+### 跨网连接与输入
 
-实时操作时，使用 [`--live --feedback text`](docs/control.md#feedback-for-agents)
-在每次操作后接收最新稳定画面的文字和坐标。判断图标、开关或选中状态时可选
-`--live --feedback image`。每次只执行当前选择的动作。收到新画面后核对结果，再决定下一步。
+首次配对时，解锁 iPhone 并让它与 Mac 处于同一局域网。配对后，两台设备可使用不同的 Wi-Fi，但都要接入同一 Tailscale 网络。等 `status` 显示 `active` 后再切换蜂窝网络。切换前后对比会话 ID，可以确认原连接是否保持。
 
-在系统拼音键盘上，[一次输入多个词](docs/control.md#phone-keyboard)时，Mac
-逐键核对新画面，选词前检查候选，继续下一个词前核对草稿。发送需要单独操作。
+如果连接彻底断开，且 iPhone 不再接受新的 RemotePairing 连接，请让手机重新接入 Wi-Fi。Mac 会自动重试。仅靠蜂窝网络无法保证从零建连。
 
-如果页面其他内容仍在变化，可在点击文字时指定 `anchor`，让 Mac 重新核对标题和目标控件。
+Mac 用 PP-OCRv6 Small 在本地识别画面文字。实时模式可加 `--feedback text` 或 `--feedback image`，随操作回执获取文字或图片。反馈模式支持[直接点按 iPhone 屏幕键盘](docs/control.md#phone-keyboard)，输入拼音时逐词核对候选和草稿，发送单独执行。
 
-<!-- Documentation revision: 1.15.0 -->
+手动操作时，可以在 [Mac 本机浏览器](docs/control.md#local-browser)查看和控制手机，也可以用 [Video](docs/remote-capture.md#video) 打开预览。iOS 27 支持通过当前隧道[直接滑动](docs/remote-capture.md#swipe)，无需启动 XCTest。使用摄像头或麦克风前，请先结束画面共享。
+
+在实时会话中发送 `stats`，可用 `video.lost_packets` 和 `video.skipped_frames` 查看传输情况，用 `decoded` 和 `hardware_decode` 确认解码情况。`discarded` 和 `failed` 只统计文字识别。
+
+<!-- Documentation revision: 1.16.0 -->
