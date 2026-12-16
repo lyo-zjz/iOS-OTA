@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.21.0 · 2026-12-16
+Revision 2.21.1 · 2026-12-16
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -170,6 +170,11 @@ native controls. Use normalized left, top, width and height. For example,
 ~~~json
 {"jsonrpc":"2.0","id":2,"method":"read","params":{"focus":{"anchor":"Notes","heading":[0.2,0.05,0.6,0.06],"area":[0,0.82,1,0.15]}}}
 ~~~
+
+The two rectangles must be separate. Control 2.21.1 also accepts a
+navigation button beside or above its heading. Put the title in
+`heading` and the icon in `area`. A raw tap still requires the current
+focused revision. Read the whole page again after navigation.
 
 This replaces the previous observation. The image still shows the whole
 page. Inspect the current target before acting. Only recognized elements

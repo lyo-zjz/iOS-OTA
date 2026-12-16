@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.17.0`
+Document revision: `2.17.1`
 
 Revised: `2026-12-16`
 
@@ -27,8 +27,9 @@ Clear page-specific focus on launch. When a visual expectation needs
 the previous page, wait for a current full reading before issuing one
 launch. A successful observation clears the provisional failure reason.
 
-Control 2.19.1 supports a user-selected heading and a separate control
-area in live feedback. The latest image remains intact. Track recognition
+Control 2.21.1 accepts two non-overlapping rectangles for the heading
+and the control area in live feedback. A navigation icon may sit beside
+the title or above a large heading. The latest image remains intact. Track recognition
 and freshness within those regions independently of the rest of the page.
 Bind every focused touch to the unique anchor and current in-bounds target.
 Reset recognition and expire the old revision when focus changes. Never
