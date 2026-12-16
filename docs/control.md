@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.17.0 · 2026-12-16
+Revision 2.17.1 · 2026-12-16
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -175,7 +175,7 @@ unavailable). `worker_restarts` counts worker restart attempts. These counters
 exclude the phone, the bridge and independent system processes.
 Send `stop` to end the operation. The client chooses every action.
 
-Control 2.17.0 uses [PP-OCRv6 Small](https://www.paddleocr.ai/latest/en/version3.x/algorithm/PP-OCRv6/PP-OCRv6.html)
+Control 2.17.1 uses [PP-OCRv6 Small](https://www.paddleocr.ai/latest/en/version3.x/algorithm/PP-OCRv6/PP-OCRv6.html)
 for local live recognition. `control --prepare`, `control --check` and live
 `stats` report `live_model` and `live_compute_units`. Control requests
 `cpuAndNeuralEngine` when Core ML exposes an Apple Neural Engine and
@@ -501,7 +501,13 @@ rejects `key` and `type` with `keyboard_disabled`. Other interactive
 modes can attach the keyboard on the first key or paste. This can hide
 the on-screen keyboard. Control reuses the
 attachment for subsequent keys, checks current focus before each write
-and releases the keyboard on exit. During consecutive edits the Mac
+and releases the keyboard on exit. A foreground sheet can hide unrelated
+controls. Full-tree reads and named actions still reject incomplete trees.
+For input the Mac asks for the current application's first responder,
+requires a unique visible editable object owned by that process, then
+checks its identity by a fresh hit test and a read of its live attributes.
+The first and subsequent writes use the same final checks.
+During consecutive edits the Mac
 retains only a local reference to the verified first responder. Use its center only for a read-only hit test. Require the same
 object before sending a new query. Batch replies can omit the associated
 object. Keep only one request outstanding, reject conflicting identifiers

@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.13.0`
+Document revision: `2.13.1`
 
 Revised: `2026-12-16`
 
@@ -29,7 +29,7 @@ stream or round trip. Statistics cannot advance the screen revision or
 confirm a quiet image. A synchronous VideoToolbox drop or missing output
 fails that decode before any frame number, pixels or input target can advance.
 
-Control 2.17.0 loads one PP-OCRv6 Small detector and recognizer per live
+Control 2.17.1 loads one PP-OCRv6 Small detector and recognizer per live
 worker. Select CPU and Neural Engine when available, or CPU on a host
 without an exposed Neural Engine. Report the requested policy and model
 identity. Use scoped tensor access and honor the actual strides. Report
@@ -210,6 +210,14 @@ readiness request matches the returned process identifier with the
 foreground owner of a fresh accessibility snapshot, then checks the
 expected control. Process identifiers stay within the daemon. No
 pre-launch controls or editing tokens are retained across launches.
+
+For keyboard input, use the foreground application's first-responder
+identity as the query scope. A sheet can hide siblings in the application
+hierarchy. Those nodes cannot be used as selectors. Bind only the ordinary
+editor named by the root, validate its visible bounds and require a matching
+foreground hit and current editable traits before dispatch. Reject absent,
+conflicting, secure, disabled or non-editing fields. No field value is
+requested. General control-tree reads still require complete child counts.
 
 ### Loss during an operation
 
