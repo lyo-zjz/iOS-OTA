@@ -167,6 +167,7 @@ type controller struct {
 	generation uint64
 	actions    chan linkcore.VideoAction
 	receipts   chan linkcore.Response
+	frames     chan struct{}
 	ready      chan struct{}
 	abort      context.CancelFunc
 }
@@ -221,6 +222,12 @@ func (c *controller) consume(r linkcore.Response) error {
 			}
 			close(c.ready)
 		}
+		// A keyboard waiter samples the latest decoder image. Never put
+		// pixels in a queue or let a slow input reader delay decoding.
+		select {
+		case c.frames <- struct{}{}:
+		default:
+		}
 	}
 	if r.Event == "video_gesture" || r.Event == "control_reply" {
 		select {
@@ -242,6 +249,9 @@ func runControl(parent context.Context, o controlOptions, input io.Reader, outpu
 		actions: make(chan linkcore.VideoAction), receipts: make(chan linkcore.Response, 1),
 	}
 	defer c.display.close()
+	if c.feedback != "" {
+		c.frames = make(chan struct{}, 1)
+	}
 	if o.audio {
 		c.audio = openAudio(ctx, cancel)
 	}

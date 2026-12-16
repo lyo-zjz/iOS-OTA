@@ -216,12 +216,19 @@ func (c *controller) dispatch(ctx context.Context, line []byte, seen map[string]
 		}
 		return reply, false
 	}
-	if action, ok := result.(actionResult); ok && c.feedback != "" && !action.releasedAt.IsZero() {
+	if action, ok := result.(actionResult); ok && c.feedback != "" && (!action.releasedAt.IsZero() || action.Timing != nil) {
+		finished := time.Now()
 		var hold time.Duration
 		if req.Method == "swipe" && !action.Verified {
 			hold = visionInterval
 		}
-		action.View = c.settledView(ctx, before, action.releasedAt, hold)
+		if !action.releasedAt.IsZero() {
+			action.View = c.settledView(ctx, before, action.releasedAt, hold)
+		}
+		if t := action.Timing; t != nil {
+			t.ObservationMS = max(0, finished.Sub(started).Milliseconds()-t.TouchMS)
+			t.FeedbackMS = time.Since(finished).Milliseconds()
+		}
 		action.ResponseMS = new(time.Since(started).Milliseconds())
 		result = action
 	}
@@ -400,6 +407,7 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 type actionResult struct {
 	releasedAt time.Time
 	Taps       int                    `json:"taps,omitempty"`
+	Timing     *inputTiming           `json:"timing,omitempty"`
 	ResponseMS *int64                 `json:"response_ms,omitempty"`
 	View       *feedbackView          `json:"view,omitempty"`
 	Restored   *bool                  `json:"clipboard_restored,omitempty"`
@@ -429,7 +437,14 @@ func (c *controller) checkRevision(revision *uint64, point ...[]float64) error {
 		return errors.New("revision_required")
 	}
 	current, err := c.live.read(time.Time{})
-	if err != nil || current.Revision != *revision {
+	if err != nil {
+		return errStale
+	}
+	return current.authorizes(*revision, point...)
+}
+
+func (current *observation) authorizes(revision uint64, point ...[]float64) error {
+	if current.Revision != revision {
 		return errStale
 	}
 	if f := current.focus; f != nil && (len(point) != 1 || !f.admits(current, point[0])) {

@@ -21,7 +21,7 @@ int control_live_neural_engine(void);
 @class NSArray;
 NSArray *control_live_lines(const uint8_t *, int, int);
 #endif
-int control_grid(void *, uint8_t *, int, int);
+int control_grid(void *, uint8_t *, int, int, double, double);
 void *control_text(void *, const uint8_t *, size_t, int, const uint8_t **, size_t *);
 
 void *video_preview_create(uintptr_t);

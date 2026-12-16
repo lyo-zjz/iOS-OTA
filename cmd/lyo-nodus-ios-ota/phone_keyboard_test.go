@@ -67,6 +67,16 @@ func TestPhoneKeyboardLayout(t *testing.T) {
 func TestPhoneKeyboardScope(t *testing.T) {
 	first := &observation{Items: keyboardFixture(), Revision: 4, Generation: 9, Width: 1280, Height: 2700, Frame: 110}
 	board, _ := phoneKeys(first)
+	// The iOS insertion point extends below the text baseline.
+	for y, want := range map[int]bool{15: false, 65: false, 118: true, 125: false, 136: false} {
+		caret := *first
+		for j := 0; j < 5; j++ {
+			caret.grid[(y+j)*cols+24] = 48
+		}
+		if keyboardContext(first, &caret, board) != want {
+			t.Fatal("incorrect blink region", y)
+		}
+	}
 	now := *first
 	now.Frame++
 	now.Revision++
@@ -121,6 +131,10 @@ func TestPhoneKeyboardRefusesUnobservedInput(t *testing.T) {
 	if a := <-c.actions; a.Action != "tap" || len(a.Point) != 2 || math.Abs(a.Point[0]-.104) > .001 {
 		t.Fatal(a)
 	}
+	if c.presented != nil {
+		t.Fatal("last view reused after a touch")
+	}
+	c.presented = o
 	c.receipts <- linkcore.Response{Generation: 8, Swipe: &linkcore.SwipeReceipt{ReleasedAt: &at}}
 	ctx, stop := context.WithTimeout(t.Context(), 60*time.Millisecond)
 	defer stop()
@@ -130,6 +144,152 @@ func TestPhoneKeyboardRefusesUnobservedInput(t *testing.T) {
 	}
 	if a := <-c.actions; a.Action != "tap" {
 		t.Fatal(a)
+	}
+	if c.live.spelling.Load() || c.presented != nil {
+		t.Fatal("partial input did not release the observer")
+	}
+}
+
+func TestSpellingBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		value, candidate string
+		valid            bool
+	}{
+		{"ceshi xiaoxi", "测试 消息", true},
+		{"hi", "", true},
+		{"abc def", "", false},
+		{"ceshi xiaoxi", "测试消息", false},
+		{"ceshi xiaoxi", "测试 ", false},
+		{"ceshi  xiaoxi", "测试  消息", false},
+		{"ceshi\nxiaoxi", "测试 消息", false},
+		{"ceshi xiaoxi", "测试 消息!", false},
+		{"ceshi xiaoxi", "测试\n消息", false},
+		{"ceshi", "测试 消息", false},
+	} {
+		p := phoneRequest{Revision: 1, Anchor: "Editor", Value: tc.value, Candidate: tc.candidate}
+		if p.valid("type") != tc.valid {
+			t.Fatal(tc)
+		}
+	}
+}
+
+func TestWordDoesNotRunPastUnknownInput(t *testing.T) {
+	c, o := fixtureLive(t)
+	o.Items = keyboardFixture()
+	c.feedback, c.presented = "text", o
+	// No confirmed lift, so even a valid phrase can dispatch only once.
+	c.receipts <- linkcore.Response{Generation: 8}
+	raw := []byte(`{"jsonrpc":"2.0","id":11,"method":"type","params":{"anchor":"Editor","revision":3,"value":"ceshi xiaoxi","candidate":"测试 消息"}}`)
+	reply, _ := c.dispatch(t.Context(), raw, map[string]bool{})
+	r, ok := reply.Result.(actionResult)
+	if !ok || r.Outcome != "unknown" || r.Reason != "receipt_unavailable" || r.Sent != nil || r.Taps != 0 || r.Timing == nil || r.ResponseMS == nil ||
+		len(c.actions) != 1 || c.presented != nil || c.live.spelling.Load() {
+		t.Fatal(reply)
+	}
+	if a := <-c.actions; a.Action != "tap" || a.Value != "" {
+		t.Fatal(a)
+	}
+}
+
+func TestWordRequiresVisibleDraft(t *testing.T) {
+	c, o := fixtureLive(t)
+	c.feedback, c.presented = "text", o
+	o.Items = keyboardFixture()
+	f := sampleFocus()
+	o.limitTo(f)
+	c.live.focus.Store(f)
+	ctx, stop := context.WithTimeout(t.Context(), time.Second)
+	defer stop()
+	_, err := c.execute(ctx, rpcRequest{Method: "type", Params: []byte(`{"anchor":"Editor","revision":3,"value":"cs xx","candidate":"测试 消息"}`)})
+	if err == nil || err.Error() != "draft_outside_focus" || len(c.actions) > 0 {
+		t.Fatal(err)
+	}
+}
+
+func TestFreshLetterEvidence(t *testing.T) {
+	ref := &observation{Width: 1320, Height: 2868, Generation: 8, Frame: 15, Items: keyboardFixture()}
+	k, _ := phoneKeys(ref)
+	anchor := ref.Items[0].Bounds
+	key := k.point('x')
+	edit := *ref
+	edit.Frame++
+	for i := 0; i < 5; i++ {
+		edit.grid[117*cols+14+i] = 120
+	}
+	if ok, err := k.progress(ref, ref, &edit, anchor, key); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	for _, test := range []struct {
+		name   string
+		modify func(*observation)
+	}{
+		{"old frame", func(o *observation) { o.Frame = ref.Frame }},
+		{"session", func(o *observation) { o.Generation++ }},
+		{"focus", func(o *observation) { o.focus = sampleFocus() }},
+		{"other-app", func(o *observation) {
+			for i := 0; i < 8; i++ {
+				o.grid[15*cols+45+i] = 220
+			}
+		}},
+		{"next-key", func(o *observation) {
+			for i := 0; i < 4; i++ {
+				o.grid[158*cols+27+i] = 220
+			}
+		}},
+		{"layout", func(o *observation) {
+			for i := 0; i < 30; i++ {
+				o.grid[135*cols+13+i] = 198
+			}
+		}},
+		{"language switch", func(o *observation) {
+			for i := 0; i < 35; i++ {
+				o.grid[169*cols+20+i] = 120
+			}
+		}},
+		{"hidden", func(o *observation) {
+			for i := 125 * cols; i < 175*cols; i++ {
+				o.grid[i] = 127
+			}
+		}},
+	} {
+		o := edit
+		test.modify(&o)
+		if ok, _ := k.progress(ref, ref, &o, anchor, key); ok {
+			t.Fatal(test.name)
+		}
+	}
+	edit.Items = []element{phoneLabel("文本测试", .17, .613), phoneLabel("测试", .12, .66)}
+	if !k.draftEcho(ref, &edit, "测试") || k.draftEcho(ref, &edit, "文本") || k.draftEcho(&edit, &edit, "测试") {
+		t.Fatal("incorrect draft source or suffix")
+	}
+	edit.Items[0].Secure = true
+	if k.draftEcho(ref, &edit, "测试") {
+		t.Fatal("protected field")
+	}
+}
+
+func TestEditorStripBlinkAndNarrowLetter(t *testing.T) {
+	var before, after editorStrip
+	for y := 4; y < 14; y++ {
+		for x := 14; x < 20; x++ {
+			after[y*editorCols+x] = 149
+		}
+	}
+	if before.changed(&after, nil) {
+		t.Fatal("caret blink")
+	}
+	after[3*editorCols+73] = 250
+	if before.changed(&after, nil) {
+		t.Fatal("isolated stray point")
+	}
+	for y := 6; y < 13; y++ {
+		after[y*editorCols+22] = 100
+	}
+	if !before.changed(&after, nil) {
+		t.Fatal("missing narrow edit")
+	}
+	if before.changed(&after, &controlFocus{Area: []float64{.2, .5, .8, .48}}) {
+		t.Fatal("outside focus")
 	}
 }
 func TestFeedbackLaunchNeedsNewVisualLabel(t *testing.T) {

@@ -29,6 +29,7 @@ type liveFeed struct {
 	stopped     chan struct{}
 	stable      atomic.Pointer[observation]
 	focus       atomic.Pointer[controlFocus]
+	spelling    atomic.Bool
 	target      atomic.Pointer[selector]
 
 	sampled, full, regional           atomic.Uint64
@@ -233,7 +234,7 @@ func (p *liveLoop) sample(now time.Time) {
 			p.track(now, &s.screen)
 		}
 	}
-	if p.last == nil || p.busy || p.stable.Load() != nil || now.Before(p.next) {
+	if p.last == nil || p.busy || p.stable.Load() != nil || now.Before(p.next) || p.spelling.Load() {
 		return
 	}
 	if p.needsWorker {

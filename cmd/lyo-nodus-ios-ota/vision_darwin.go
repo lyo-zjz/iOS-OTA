@@ -43,7 +43,7 @@ func (v *videoDisplay) sampleAfter(generation, last uint64) (*imageSample, error
 	if s.pixels == nil {
 		return nil, errStale
 	}
-	if C.control_grid(s.pixels, (*C.uint8_t)(unsafe.Pointer(&s.screen.grid[0])), cols, rows) == 0 {
+	if !s.luma(s.screen.grid[:], cols, rows) {
 		s.release()
 		return nil, errStale
 	}
@@ -59,7 +59,11 @@ func (o *observation) recognize(pixels unsafe.Pointer, png []byte) error {
 }
 
 func (s *imageSample) luma(buf []byte, width, height int) bool {
-	return C.control_grid(s.pixels, (*C.uint8_t)(unsafe.Pointer(unsafe.SliceData(buf))), C.int(width), C.int(height)) != 0
+	return s.lumaBand(buf, width, height, fullScreen)
+}
+
+func (s *imageSample) lumaBand(buf []byte, width, height int, band textBand) bool {
+	return width > 0 && height > 0 && width <= len(buf)/height && C.control_grid(s.pixels, (*C.uint8_t)(unsafe.Pointer(unsafe.SliceData(buf))), C.int(width), C.int(height), C.double(band.top), C.double(band.bottom)) != 0
 }
 
 func (o *observation) scan(pixels unsafe.Pointer, input []byte, lumaWidth int) error {

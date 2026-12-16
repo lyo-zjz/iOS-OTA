@@ -7,13 +7,16 @@
 
 // A small luma grid lets the command loop reject a moved target while
 // recognition is running. Never hold the decoder lock during either pass.
-int control_grid(void *buffer, uint8_t *out, int width, int height) {
+int control_grid(void *buffer, uint8_t *out, int width, int height, double top, double bottom) {
     CVPixelBufferRef image = buffer;
-    if (!image || CVPixelBufferGetPlaneCount(image) != 2 ||
+    if (!image || !(0 <= top && top < bottom && bottom <= 1) || CVPixelBufferGetPlaneCount(image) != 2 ||
         CVPixelBufferLockBaseAddress(image, kCVPixelBufferLock_ReadOnly)) return 0;
-    vImage_Buffer luma = { CVPixelBufferGetBaseAddressOfPlane(image, 0),
-        CVPixelBufferGetHeightOfPlane(image, 0), CVPixelBufferGetWidthOfPlane(image, 0),
-        CVPixelBufferGetBytesPerRowOfPlane(image, 0) };
+    size_t lines = CVPixelBufferGetHeightOfPlane(image, 0);
+    size_t stride = CVPixelBufferGetBytesPerRowOfPlane(image, 0);
+    size_t start = (size_t)(lines * top), end = (size_t)ceil(lines * bottom);
+    uint8_t *base = CVPixelBufferGetBaseAddressOfPlane(image, 0);
+    vImage_Buffer luma = { base + start * stride, end - start,
+        CVPixelBufferGetWidthOfPlane(image, 0), stride };
     vImage_Buffer grid = { out, (size_t)height, (size_t)width, (size_t)width };
     vImage_Error status = vImageScale_Planar8(&luma, &grid, NULL, kvImageNoFlags);
     CVPixelBufferUnlockBaseAddress(image, kCVPixelBufferLock_ReadOnly);
