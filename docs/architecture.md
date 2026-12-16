@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.13.2`
+Document revision: `2.14.0`
 
 Revised: `2026-12-16`
 
@@ -22,6 +22,28 @@ Use the same executable, private anonymous pipes and one bounded luminance
 band per request. Pass no profile, pairing, control socket or input commands
 to the child. Never expose an OCR service. Prepare both resolutions with a
 synthetic bilingual image before requesting the display lease.
+
+Control 2.18.0 supports [agent feedback](control.md#feedback-for-agents)
+in the terminal client. A single reader consumes the live feed's bounded
+change notifications. Between requests it keeps only the latest recognition
+and the decoder's normal retained picture. A requested action still needs
+its own validated target and dispatch receipt. Return one later settled
+view with the receipt when available. Reject earlier revisions, motion,
+expired evidence, generation changes and frames received before release.
+An idle sender report cannot prove an action. A failed view lookup cannot
+change a sent action into a retryable error.
+
+Use the live pixel check for both text and image views. Encode the retained
+sample directly with Core Image, share the browser JPEG encoder and release
+the buffer after use. Keep full-resolution PNG export explicit. Never write
+feedback to a service log, open a second stream or expose this data over a
+new socket. The command loop retains sole ownership of inputs.
+
+This client-only change uses the unchanged 2.17.2 daemon protocol. When
+the phone is already on cellular, a verified client can be installed
+atomically while the existing daemon owns its warm session. Report both
+versions. Defer daemon replacement until an ordinary service start or the
+separate activation procedure with a verified listener and a second Mac.
 
 Control 2.17.0 keeps one copy of the latest periodic video receiver report
 from the current display generation. Reading statistics requires no extra

@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.17.2 · 2026-12-16
+Revision 2.18.0 · 2026-12-16
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -91,6 +91,45 @@ verified outcomes and uncertain outcomes. Never retry input on a dropped
 response or resume it on a new generation. End capture on stop, closure,
 duration expiry or session loss. Release held input before closing the inner
 services. Stop screen sharing before opening the microphone or camera.
+
+## Feedback for agents
+
+Control 2.18.0 supports a request and response loop over the live decoder.
+Choose one output format when opening the session.
+
+~~~sh
+"$OTA" control --profile "$profile" --live --feedback text --duration 5m
+"$OTA" control --profile "$profile" --live --feedback image --duration 5m
+~~~
+
+The Mac continuously observes the video. With feedback enabled it omits
+unsolicited motion and recognition events. Read `ready.params.view` for the
+initial screen. Each `tap`, `swipe`, `button`, `launch`, `key` or `type`
+can include `result.view` in the same reply. Send one request at a time.
+For example, after seeing the desired control on revision 17, send
+
+~~~json
+{"jsonrpc":"2.0","id":1,"method":"tap","params":{"revision":17,"text":"Details"}}
+~~~
+
+Each view identifies its revision, frame and reception time. Text views
+give `items` as `[text,x,y]` triples with normalized center coordinates for
+confident visual matches. Check the intended region and any duplicates
+before choosing a point. Image views contain `jpeg`, a Base64 JPEG of the
+same checked frame, up to 960 pixels on the longer side. The Mac never
+writes these images to disk. Treat replies as private. Use `tree` on demand
+for native control state. Use ordinary `--live` for continuous screen events
+and label tracking.
+
+A new view must come from a later settled revision and pixels received
+after release. This is visual evidence for the next decision. Only an
+explicit `expect` can set `verified`. A visual change alone cannot confirm
+the intended outcome. The Mac waits at most 1.5 seconds for a view, with
+time spent on an explicit expectation counting against that wait. A missing
+view leaves the receipt intact. Request `read` for a fresh view on a quiet,
+unchanged or still-moving page. A stale screen rejects input and can return
+the latest view in `error.data`. Inspect it before making a new decision.
+Never resend uncertain input. No action list, automatic tap or retry runs.
 
 ## Live observation
 
