@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const ModuleVersion = "2.15.0"
+const ModuleVersion = "2.15.1"
 const PinnedLinkCoreCommit = "ce32daee2115b3d25eebb1f23cfa892df0e82503"
 
 type DoctorReport struct {

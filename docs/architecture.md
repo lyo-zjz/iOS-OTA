@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.11.0`
+Document revision: `2.11.1`
 
 Revised: `2026-12-15`
 
@@ -25,7 +25,11 @@ synthetic bilingual image before requesting the display lease.
 
 Control 2.15.0 replaces the live Vision requests with PP-OCRv5 Mobile
 to avoid repeated model allocation failures on macOS 27. Load one detector
-and one recognizer per worker using Core ML on CPU and GPU. Resize the
+and one recognizer per worker using Core ML. From 2.15.1 choose the
+compute units from the available devices at worker startup. Use scoped
+tensor access and honor the actual row and element strides. Report the
+failed check stage without including image data or recognition results.
+Resize the
 luminance band into the detector's 960-square input. Group connected
 probability regions, expand each text line, recognize its 48-by-320 crop
 and collapse repeated CTC symbols. Translate line bounds back to the

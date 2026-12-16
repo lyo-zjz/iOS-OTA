@@ -19,9 +19,21 @@ static uint8_t scaled[side * side];
 static uint8_t foreground[side * side];
 static int component[side * side];
 
+// Stages are fixed labels. Worker errors never include image contents,
+// file paths or the framework's unrestricted diagnostic messages.
+static const char *stage = "initialize";
+const char *control_model_stage(void) { return stage; }
+
 static BOOL loadNetwork(Network *net, NSString *file, int width, int height) {
+    stage = net == &detector ? "load_detector" : "load_reader";
     MLModelConfiguration *config = [[[MLModelConfiguration alloc] init] autorelease];
-    config.computeUnits = MLComputeUnitsCPUAndGPU;
+    config.computeUnits = MLComputeUnitsCPUOnly;
+    for (id<MLComputeDeviceProtocol> device in MLModel.availableComputeDevices) {
+        if ([device isKindOfClass:MLGPUComputeDevice.class]) {
+            config.computeUnits = MLComputeUnitsCPUAndGPU;
+            break;
+        }
+    }
     NSURL *url = [NSURL fileURLWithPath:file isDirectory:YES];
     net->model = [[MLModel modelWithContentsOfURL:url configuration:config error:NULL] retain];
     net->input = [[MLMultiArray alloc] initWithShape:@[@1, @3, @(height), @(width)]
@@ -33,6 +45,7 @@ static BOOL loadNetwork(Network *net, NSString *file, int width, int height) {
 }
 
 static BOOL loadAlphabet(void) {
+    stage = "load_alphabet";
     NSData *data = [NSData dataWithContentsOfFile:@"dict.txt"];
     if (!data.length || data.length > (1 << 20)) return NO;
     const uint8_t *start = data.bytes, *end = start + data.length;
@@ -58,68 +71,90 @@ static BOOL loadAlphabet(void) {
 // use planar RGB half floats with different normalization and zero padding.
 static BOOL prepareInput(Network *net, const uint8_t *pixels, int stride, int w, int h,
                          int width, int height) {
+    BOOL detect = net == &detector;
+    stage = detect ? "detector_input" : "reader_input";
     vImage_Buffer src = { (void *)pixels, (size_t)h, (size_t)w, (size_t)stride };
     vImage_Buffer dst = { scaled, (size_t)height, (size_t)width, (size_t)width };
     if (vImageScale_Planar8(&src, &dst, NULL, kvImageNoFlags)) return NO;
-    BOOL detect = net == &detector;
-    int pitch = detect ? side : lineWidth;
-    int plane = pitch * (detect ? side : lineHeight);
-    __fp16 *out = net->input.dataPointer;
-    memset(out, 0, plane * 3 * sizeof(*out));
-    for (int y = 0; y < height; ++y) {
-        for (int x = 0; x < width; ++x) {
-            int i = y * pitch + x;
-            float z = scaled[y * width + x] / 255.f;
-            if (detect) {
-                out[i] = (z - .485f) / .229f;
-                out[i + plane] = (z - .456f) / .224f;
-                out[i + plane * 2] = (z - .406f) / .225f;
-            } else {
-                out[i] = out[i + plane] = out[i + plane * 2] = z * 2 - 1;
+    __block BOOL ready = NO;
+    [net->input getMutableBytesWithHandler:^(void *data, NSInteger size, NSArray<NSNumber *> *strides) {
+        if (!data || strides.count != 4) return;
+        NSInteger plane = strides[1].integerValue, pitch = strides[2].integerValue, step = strides[3].integerValue;
+        if (step <= 0 || pitch <= 0 || plane <= 0 ||
+            2 * plane + (height-1) * pitch + (width-1) * step >= size / 2) return;
+        __fp16 *out = data;
+        memset(out, 0, size);
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                NSInteger i = y * pitch + x * step;
+                float z = scaled[y * width + x] / 255.f;
+                if (detect) {
+                    out[i] = (z - .485f) / .229f;
+                    out[i + plane] = (z - .456f) / .224f;
+                    out[i + plane * 2] = (z - .406f) / .225f;
+                } else {
+                    out[i] = out[i + plane] = out[i + plane * 2] = z * 2 - 1;
+                }
             }
         }
-    }
-    return YES;
+        ready = YES;
+    }];
+    return ready;
 }
 
-static const __fp16 *predict(Network *net, NSString *key, int height, int width) {
+typedef struct {
+    const __fp16 *data;
+    NSInteger pitch, step;
+} Output;
+
+static BOOL predict(Network *net, NSString *key, int height, int width, void (^consume)(Output)) {
+    stage = net == &detector ? "detector_prediction" : "reader_prediction";
     id<MLFeatureProvider> result = [net->model predictionFromFeatures:net->features error:NULL];
+    if (!result) return NO;
+    stage = net == &detector ? "detector_output" : "reader_output";
     MLMultiArray *values = [result featureValueForName:key].multiArrayValue;
-    if (values.dataType != MLMultiArrayDataTypeFloat16 || values.count != width * height ||
-        values.strides.count < 2 || values.strides.lastObject.intValue != 1 ||
-        values.strides[values.strides.count - 2].intValue != width) return NULL;
-    // The surrounding autorelease pool holds the prediction until consumption.
-    return values.dataPointer;
+    if (values.dataType != MLMultiArrayDataTypeFloat16 || values.count != width * height) return NO;
+    __block BOOL ready = NO;
+    [values getBytesWithHandler:^(const void *data, NSInteger size) {
+        NSArray<NSNumber *> *strides = values.strides;
+        if (!data || strides.count < 2) return;
+        NSInteger step = strides.lastObject.integerValue, pitch = strides[strides.count-2].integerValue;
+        if (step <= 0 || pitch <= 0 || (height-1)*pitch + (width-1)*step >= size/2) return;
+        consume((Output){data, pitch, step});
+        ready = YES;
+    }];
+    return ready;
 }
 
 static NSString *readLine(const uint8_t *pixels, int stride, int w, int h, float *confidence) {
     int width = MIN(lineWidth, (w * lineHeight + h - 1) / h);
     if (!prepareInput(&reader, pixels, stride, w, h, width, lineHeight)) return nil;
-    const __fp16 *scores = predict(&reader, @"logits", steps, classes);
-    if (!scores) return nil;
     NSMutableString *text = [NSMutableString string];
-    int previous = 0, tokens = 0;
-    float total = 0;
-    for (int t = 0; t < steps; ++t, scores += classes) {
-        int best = 0;
-        for (int i = 1; i < classes; ++i) {
-            if (scores[i] > scores[best]) best = i;
+    BOOL ok = predict(&reader, @"logits", steps, classes, ^(Output out) {
+        int previous = 0, tokens = 0;
+        float total = 0;
+        for (int t = 0; t < steps; ++t) {
+            const __fp16 *scores = out.data + t * out.pitch;
+            int best = 0;
+            for (int i = 1; i < classes; ++i) {
+                if (scores[i * out.step] > scores[best * out.step]) best = i;
+            }
+            if (best && best != previous) {
+                [text appendString:alphabet[best]];
+                total += scores[best * out.step];
+                ++tokens;
+            }
+            previous = best;
         }
-        if (best && best != previous) {
-            [text appendString:alphabet[best]];
-            total += scores[best];
-            ++tokens;
-        }
-        previous = best;
-    }
-    *confidence = tokens ? total / tokens : 0;
-    return text;
+        *confidence = tokens ? total / tokens : 0;
+    });
+    return ok ? text : nil;
 }
 
 // The phone supplies upright portrait UI. Grow each eight-connected region
 // on the detection map and restore a rectangular crop on the original band.
 // The empty outer border makes all eight neighbor offsets safe.
-static CGRect lineBounds(const __fp16 *map, int index, int scaledWidth, int scaledHeight,
+static CGRect lineBounds(Output map, int index, int scaledWidth, int scaledHeight,
                          int width, int height) {
     static const int delta[] = { -1, 1, -side, side, -side+1, side-1, -side-1, side+1 };
     int count = 1, left = side, top = side, right = 0, bottom = 0;
@@ -128,7 +163,7 @@ static CGRect lineBounds(const __fp16 *map, int index, int scaledWidth, int scal
     foreground[index] = 0;
     for (int k = 0; k < count; ++k) {
         int p = component[k], x = p % side, y = p / side;
-        sum += map[p];
+        sum += map.data[y * map.pitch + x * map.step];
         left = MIN(left, x);
         right = MAX(right, x + 1);
         top = MIN(top, y);
@@ -165,20 +200,26 @@ NSArray *control_live_lines(const uint8_t *pixels, int width, int height) {
     int w = MAX(32, (int)round(width * scale / 32) * 32);
     int h = MAX(32, (int)round(height * scale / 32) * 32);
     if (!prepareInput(&detector, pixels, width, width, height, w, h)) return nil;
-    const __fp16 *map = predict(&detector, @"probmap", side, side);
-    if (!map) return nil;
-    memset(foreground, 0, sizeof(foreground));
-    for (int y = 1; y < h - 1; ++y) {
-        for (int x = 1; x < w - 1; ++x) {
-            int i = y * side + x;
-            foreground[i] = map[i] > .3f;
+    CGRect boxes[512];
+    CGRect *regions = boxes;
+    __block int count = 0;
+    BOOL ok = predict(&detector, @"probmap", side, side, ^(Output map) {
+        memset(foreground, 0, sizeof(foreground));
+        for (int y = 1; y < h - 1; ++y) {
+            for (int x = 1; x < w - 1; ++x) {
+                foreground[y * side + x] = map.data[y * map.pitch + x * map.step] > .3f;
+            }
         }
-    }
+        for (int i = side; i < (h - 1) * side && count < 512; ++i) {
+            if (!foreground[i]) continue;
+            CGRect box = lineBounds(map, i, w, h, width, height);
+            if (!CGRectIsEmpty(box)) regions[count++] = box;
+        }
+    });
+    if (!ok) return nil;
     NSMutableArray *lines = [NSMutableArray array];
-    for (int i = side; i < (h - 1) * side; ++i) {
-        if (!foreground[i]) continue;
-        CGRect box = lineBounds(map, i, w, h, width, height);
-        if (CGRectIsEmpty(box)) continue;
+    for (int i = 0; i < count; ++i) {
+        CGRect box = boxes[i];
         @autoreleasepool {
             float score = 0;
             NSString *s = readLine(pixels + (int)box.origin.y * width + (int)box.origin.x,
@@ -190,7 +231,6 @@ NSArray *control_live_lines(const uint8_t *pixels, int width, int height) {
                                  @(box.size.width/width), @(box.size.height/height)]}];
             }
         }
-        if (lines.count >= 512) break;
     }
     return lines;
 }

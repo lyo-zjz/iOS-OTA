@@ -95,7 +95,9 @@ func control(args []string) error {
 		}
 		worker = &visionWorker{ctx: ctx, path: path}
 		if err := worker.start(); err != nil {
-			return &linkcore.CodedError{Code: "recognition_failed", Message: "Control could not load PP-OCRv5 Mobile or read the local bilingual sample"}
+			stage := recognitionStage("worker_start")
+			errors.As(err, &stage)
+			return &linkcore.CodedError{Code: "recognition_failed", Message: "Control recognition check failed at " + stage.Error()}
 		}
 		elapsed = time.Since(start).Milliseconds()
 	}

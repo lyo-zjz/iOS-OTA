@@ -15,6 +15,7 @@ void video_data_release(void *);
 enum { ControlTestWidth = 864, ControlTestHeight = 1536 };
 void *control_test_image(void);
 char *control_languages(void);
+const char *control_model_stage(void);
 #ifdef __OBJC__
 @class NSArray;
 NSArray *control_live_lines(const uint8_t *, int, int);

@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.15.0 · 2026-12-15
+Revision 2.15.1 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -165,8 +165,9 @@ exclude the phone, the bridge and independent system processes.
 Send `stop` to end the operation. The client chooses every action.
 
 Control 2.15.0 uses [PP-OCRv5 Mobile](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec)
-for live recognition. Core ML runs the detector and text reader locally
-on the CPU and GPU. `control --prepare` checks the live models and reports
+for live recognition. Core ML runs the detector and text reader locally.
+Control selects CPU and GPU when Core ML reports a GPU, or CPU on a host
+without one. `control --prepare` checks the live models and reports
 Simplified Chinese, Traditional Chinese, English and Japanese. Accented Latin
 letters can be misread. The on-demand reader and read-only watch use Apple
 Vision with automatic language detection. A `vision` source identifies
@@ -176,7 +177,9 @@ The build downloads the pinned model resources once and compiles them under
 `control/pp-ocrv5-mobile` in the [runtime root](architecture.md).
 Keep that directory with the installation. No model download occurs when
 starting a session. An incomplete model installation fails the local check
-before the client requests phone access.
+before the client requests phone access. A failed check identifies the
+stage, including model loading, prediction or a mismatch on the full or
+reduced bilingual sample. The diagnostic contains no recognized text.
 
 Control runs one private recognition process for the live session. Only a
 luminance band passes through its local pipe. A worker error or a two-second

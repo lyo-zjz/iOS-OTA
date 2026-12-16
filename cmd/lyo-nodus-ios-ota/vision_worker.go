@@ -21,10 +21,15 @@ import (
 // It never opens a profile or a display.
 const visionWorkerFlag = "--vision-worker"
 
+type recognitionStage string
+
+func (s recognitionStage) Error() string { return string(s) }
+
 type visionReply struct {
-	Items []element
-	CPU   time.Duration
-	Peak  int64
+	Items  []element
+	CPU    time.Duration
+	Peak   int64
+	Failed recognitionStage `json:",omitempty"`
 }
 
 func validPlane(w, h int) bool {
@@ -57,10 +62,10 @@ func serveVision(in io.Reader, out io.Writer) error {
 		}
 		var o observation
 		if err := o.scan(nil, buf, w); err != nil {
-			return err
+			return enc.Encode(visionReply{Failed: liveModelStage()})
 		}
 		cpu, peak := processUsage()
-		if err := enc.Encode(visionReply{o.Items, cpu, peak}); err != nil {
+		if err := enc.Encode(visionReply{Items: o.Items, CPU: cpu, Peak: peak}); err != nil {
 			return err
 		}
 	}
@@ -195,8 +200,15 @@ func (v *visionWorker) exchange(s *imageSample, b textBand, preview bool, timeou
 		return errVision
 	}
 	var r visionReply
-	if v.replies.Decode(&r) != nil || r.Items == nil || !timer.Stop() {
-		return errVision
+	err := v.replies.Decode(&r)
+	if !timer.Stop() {
+		return recognitionStage("worker_timeout")
+	}
+	if r.Failed != "" {
+		return r.Failed
+	}
+	if err != nil || r.Items == nil {
+		return recognitionStage("worker_response")
 	}
 	v.record(r.CPU, r.Peak)
 	// Restore full portrait coordinates using the actual rounded crop.

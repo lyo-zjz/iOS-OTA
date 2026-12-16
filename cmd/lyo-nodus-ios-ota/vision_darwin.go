@@ -89,26 +89,39 @@ func recognitionLanguages(live bool) []string {
 	return strings.Split(C.GoString(names), ",")
 }
 
+func liveModelStage() recognitionStage {
+	return recognitionStage(C.GoString(C.control_model_stage()))
+}
+
 func (v *visionWorker) check() error {
 	image := imageSample{pixels: C.control_test_image(), screen: observation{Width: C.ControlTestWidth, Height: C.ControlTestHeight}}
 	if image.pixels == nil {
-		return errVision
+		return recognitionStage("sample_creation")
 	}
 	defer image.release()
 	for _, band := range []textBand{fullScreen, {.75, 1}} {
+		mode := "full"
+		if band != fullScreen {
+			mode = "preview"
+		}
 		if err := v.exchange(&image, band, band != fullScreen, 15*time.Second); err != nil {
-			return err
+			return recognitionStage(mode + "_" + err.Error())
 		}
 		var text strings.Builder
 		for _, el := range image.screen.Items {
 			if !band.contains(el) {
-				return errVision
+				return recognitionStage(mode + "_bounds")
 			}
 			text.WriteString(strings.Join(strings.Fields(el.Text), ""))
 		}
-		if !strings.Contains(strings.ToLower(text.String()), "screencontrol") ||
-			!strings.Contains(text.String(), "实时识别") {
-			return errVision
+		if text.Len() == 0 {
+			return recognitionStage(mode + "_no_text")
+		}
+		if !strings.Contains(strings.ToLower(text.String()), "screencontrol") {
+			return recognitionStage(mode + "_english")
+		}
+		if !strings.Contains(text.String(), "实时识别") {
+			return recognitionStage(mode + "_chinese")
 		}
 	}
 	return nil
