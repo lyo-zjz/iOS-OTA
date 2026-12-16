@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.16.1`
+Document revision: `2.17.0`
 
 Revised: `2026-12-16`
 
@@ -13,7 +13,19 @@ Use the active IOSurface dimensions, stride and allocation length. Remove
 padding before passing frames to the synthetic fixture's HEVC writer. Send
 length-prefixed access units and one receipt per gesture through an
 ephemeral fixture socket. Test builds never discover a physical device or
-replace the installed service. The production binary has no AXe dependency.
+replace the installed service. A simulator launch goes to the selected
+CoreSimulator UUID through `simctl`. Its result supports a visual check.
+The production binary has no AXe dependency.
+
+Control 2.21.0 can revalidate a visual text tap by heading. Compare
+the last delivered view to the latest recognized view in the same
+generation, orientation and focus. Both labels must stay unique, in
+order, geometrically stable and locally unchanged. Use the newest
+revision for the final decoder check. Expire the last delivery on
+dispatch. Do not weaken revision checks on coordinate or native input.
+Clear page-specific focus on launch. When a visual expectation needs
+the previous page, wait for a current full reading before issuing one
+launch. A successful observation clears the provisional failure reason.
 
 Control 2.19.1 supports a user-selected heading and a separate control
 area in live feedback. The latest image remains intact. Track recognition
@@ -30,7 +42,7 @@ and revision expire with this client. Inspect current keys and a unique
 visible anchor above them before touching the display. A narrow insertion
 point can blink between decisions. Restrict revalidation to the keyboard,
 the same generation and geometry and an otherwise matching screen.
-Ordinary taps, drags and other input retain the strict revision check.
+Taps without an anchor, drags and other input retain the strict revision check.
 
 Use the existing digitizer channel. During one spelling, a coalesced
 frame signal lets the client check the latest decoded luma grid after

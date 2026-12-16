@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.20.1 · 2026-12-16
+Revision 2.21.0 · 2026-12-16
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -145,6 +145,23 @@ agent's decision time. Compare it with the time between deliberate actions
 to locate delays outside the controller.
 
 ### Focus on controls
+
+For a named target below a clear page heading, provide `anchor` with
+a visual text tap in feedback mode. Use the last delivered revision.
+
+~~~json
+{"jsonrpc":"2.0","id":9,"method":"tap","params":{"revision":31,"anchor":"Settings","text":"General","expect":{"text":"About"}}}
+~~~
+
+Control 2.21.0 checks the exact heading and target on the delivered
+view and the latest recognized picture. Both must be unique, confident,
+in the same locations and locally unchanged. An unrelated change can
+advance the screen revision without forcing a second agent decision.
+A new check against the decoder immediately precedes the single tap.
+No input is sent if a label moves, changes or becomes ambiguous. This
+requires two separate labels. It does not apply to raw points, native
+controls or swipes. Use rectangular focus below for continuous motion
+that prevents a whole-page reading.
 
 When part of a page keeps changing, select its heading and the control
 area needed for the next decision. Read both rectangles from live video or
@@ -414,7 +431,9 @@ CoreSimulator before starting capture or accepting input. It binds to
 one portrait screen, streams it into VideoToolbox and connects the
 candidate CLI to a private temporary socket. Use the same JSON requests
 as for live text feedback. Select each action from the current view.
-Only taps, swipes and stop can reach the simulator transport. No keyboard
+The simulator transport accepts taps, swipes, explicit launches by
+bundle identifier and stop. Test a launch with a visual expectation.
+Native process assertions require the paired Mac. No keyboard
 attachment, clipboard, phone profile, network listener or saved sequence
 is used. The test writes gesture kind and simulator round-trip time to
 standard error without recording the target, keys or screen. This time
@@ -475,7 +494,8 @@ already show that control. A timeout never sends another launch. Check
 the current page if delivery or verification is uncertain. Use Sample
 separately for process metrics.
 
-In feedback mode a visual `expect` with `text` can instead wait for
+Launching clears the previous page's rectangular focus and keyboard
+decision. In feedback mode a visual `expect` with `text` waits for
 a unique visible label on a new picture. Use it only for a label missing
 from the previous page. This verifies a visible transition, without a
 foreground process assertion. Inspect the returned page before acting.
