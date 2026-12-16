@@ -102,7 +102,7 @@ func ScreenshotSize(data []byte) (int, int, error) {
 	return config.Width, config.Height, nil
 }
 
-// SaveScreenshot preserves the returned PNG bytes and never replaces an output.
+// SaveScreenshot fully decodes phone-supplied data before saving its original bytes.
 func SaveScreenshot(path string, data []byte) (int, int, error) {
 	width, height, err := ScreenshotSize(data)
 	if err != nil {
@@ -111,9 +111,29 @@ func SaveScreenshot(path string, data []byte) (int, int, error) {
 	if _, err := png.Decode(bytes.NewReader(data)); err != nil {
 		return 0, 0, coded("capture_invalid_image", "device PNG is incomplete or corrupt", err)
 	}
+	if err := writeCapture(path, data); err != nil {
+		return 0, 0, err
+	}
+	return width, height, nil
+}
+
+// SaveEncodedFrame accepts only the local Image I/O encoder's finalized PNG.
+// Check the retained frame's geometry without allocating a second bitmap.
+func SaveEncodedFrame(path string, data []byte, width, height int) error {
+	w, h, err := ScreenshotSize(data)
+	if err != nil {
+		return err
+	}
+	if w != width || h != height {
+		return coded("capture_invalid_image", "encoded video frame dimensions changed", nil)
+	}
+	return writeCapture(path, data)
+}
+
+func writeCapture(path string, data []byte) error {
 	output, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return 0, 0, coded("capture_output_failed", "could not create a new screenshot output", err)
+		return coded("capture_output_failed", "could not create a new screenshot output", err)
 	}
 	written, writeErr := output.Write(data)
 	if written != len(data) {
@@ -122,7 +142,7 @@ func SaveScreenshot(path string, data []byte) (int, int, error) {
 	err = errors.Join(writeErr, output.Close())
 	if err != nil {
 		_ = os.Remove(path)
-		return 0, 0, coded("capture_output_failed", "could not finish writing the screenshot", err)
+		return coded("capture_output_failed", "could not finish writing the screenshot", err)
 	}
-	return width, height, nil
+	return nil
 }

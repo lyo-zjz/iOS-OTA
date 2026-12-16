@@ -55,7 +55,8 @@ func TestScreenshotPreservesPNGAndExistingOutput(t *testing.T) {
 
 func TestScreenshotRejectsCorruptPNG(t *testing.T) {
 	raw := samplePNG(t)
-	for _, data := range [][]byte{nil, []byte("not a PNG"), raw[:len(raw)/2]} {
+	// The last input has a valid header. A device PNG still needs a full decode.
+	for _, data := range [][]byte{nil, []byte("not a PNG"), raw[:len(raw)/2], raw[:len(raw)-1]} {
 		path := filepath.Join(t.TempDir(), "screen.png")
 		if _, _, err := SaveScreenshot(path, data); err == nil {
 			t.Fatal("invalid image accepted")
@@ -63,6 +64,29 @@ func TestScreenshotRejectsCorruptPNG(t *testing.T) {
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatal("invalid image created an output")
 		}
+	}
+}
+
+func TestEncodedFrameRequiresRetainedSize(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "frame.png")
+	raw := samplePNG(t)
+	for _, size := range [][2]int{{2, 2}, {1, 3}, {3, 2}} {
+		if err := SaveEncodedFrame(path, raw, size[0], size[1]); err == nil {
+			t.Fatalf("accepted a different frame size %v", size)
+		}
+	}
+	if err := SaveEncodedFrame(path, nil, 2, 3); err == nil {
+		t.Fatal("accepted an empty frame")
+	}
+	if err := SaveEncodedFrame(path, raw, 2, 3); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveEncodedFrame(path, raw, 2, 3); err == nil {
+		t.Fatal("replaced an existing frame")
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(saved, raw) {
+		t.Fatal("encoded bytes changed")
 	}
 }
 

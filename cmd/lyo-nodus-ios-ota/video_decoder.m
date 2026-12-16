@@ -179,6 +179,10 @@ void *video_png(void *buffer, const uint8_t **bytes, size_t *length) {
         CGImageRef image = NULL;
         if (!buffer || VTCreateCGImageFromCVPixelBuffer(buffer, NULL, &image)) return NULL;
         CFMutableDataRef data = CFDataCreateMutable(NULL, 0);
+        if (!data) {
+            CGImageRelease(image);
+            return NULL;
+        }
         CGImageDestinationRef dest = CGImageDestinationCreateWithData(data, CFSTR("public.png"), 1, NULL);
         if (dest) CGImageDestinationAddImage(dest, image, NULL);
         bool ok = dest && CGImageDestinationFinalize(dest);

@@ -111,7 +111,7 @@ func (v *videoDisplay) decoderStats() (string, uint64, *bool, linkcore.VideoStat
 
 func (v *videoDisplay) snapshot(path string) (linkcore.VideoFrame, int, error) {
 	v.mu.Lock()
-	frame := v.last
+	frame, width, height := v.last, v.width, v.height
 	if v.decoder == nil || frame.Sequence == 0 {
 		v.mu.Unlock()
 		return frame, 0, errors.New("no decoded frame")
@@ -126,7 +126,7 @@ func (v *videoDisplay) snapshot(path string) (linkcore.VideoFrame, int, error) {
 		return frame, 0, errors.New("could not encode the selected video frame")
 	}
 	defer C.video_data_release(png)
-	_, _, err := linkcore.SaveScreenshot(path, unsafe.Slice((*byte)(unsafe.Pointer(ptr)), int(size)))
+	err := linkcore.SaveEncodedFrame(path, unsafe.Slice((*byte)(unsafe.Pointer(ptr)), int(size)), width, height)
 	return frame, int(size), err
 }
 
