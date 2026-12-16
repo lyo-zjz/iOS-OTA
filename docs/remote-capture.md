@@ -1,6 +1,6 @@
 # Remote Capture
 
-Document revision: 2.4.0
+Document revision: 2.4.1
 Revised: 2026-12-16
 Status: current iOS OTA capture contract
 
@@ -72,6 +72,14 @@ are required. Closing control input ends capture. Video leaves audio,
 clipboard, location and unrelated app operations alone. [Control](control.md)
 offers opt-in system output and temporary clipboard changes for interactive
 sessions. The two functions have independent switches.
+
+In 2.17.2 the Mac retains the selected video buffer and its dimensions
+together. Image I/O encodes and [finalizes the PNG](https://developer.apple.com/documentation/imageio/cgimagedestinationfinalize(_:)).
+Confirm byte and pixel bounds and an exact match to the retained frame
+before writing the bytes. No second full-resolution decode is needed for
+this local output. Screenshot and native Control still decode the entire
+phone-supplied PNG. Both paths create a new file with mode `0600` and
+remove incomplete output on a write or close error.
 
 The codec in `video_ready` comes from the received video parameters.
 Check for a decoded frame even when the transport is reporting traffic.

@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.13.1`
+Document revision: `2.13.2`
 
 Revised: `2026-12-16`
 
@@ -29,7 +29,13 @@ stream or round trip. Statistics cannot advance the screen revision or
 confirm a quiet image. A synchronous VideoToolbox drop or missing output
 fails that decode before any frame number, pixels or input target can advance.
 
-Control 2.17.1 loads one PP-OCRv6 Small detector and recognizer per live
+Control 2.17.2 exports a requested video frame from its retained pixel buffer.
+Apple Image I/O must successfully finalize the PNG before the client checks
+its size and dimensions and writes it once. This path needs no second bitmap
+in Go. PNG data supplied by the phone still requires full decoding before
+the shared exclusive file writer runs.
+
+Control 2.17.2 loads one PP-OCRv6 Small detector and recognizer per live
 worker. Select CPU and Neural Engine when available, or CPU on a host
 without an exposed Neural Engine. Report the requested policy and model
 identity. Use scoped tensor access and honor the actual strides. Report

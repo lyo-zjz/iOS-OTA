@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.17.1 · 2026-12-16
+Revision 2.17.2 · 2026-12-16
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -175,7 +175,7 @@ unavailable). `worker_restarts` counts worker restart attempts. These counters
 exclude the phone, the bridge and independent system processes.
 Send `stop` to end the operation. The client chooses every action.
 
-Control 2.17.1 uses [PP-OCRv6 Small](https://www.paddleocr.ai/latest/en/version3.x/algorithm/PP-OCRv6/PP-OCRv6.html)
+Control 2.17.2 uses [PP-OCRv6 Small](https://www.paddleocr.ai/latest/en/version3.x/algorithm/PP-OCRv6/PP-OCRv6.html)
 for local live recognition. `control --prepare`, `control --check` and live
 `stats` report `live_model` and `live_compute_units`. Control requests
 `cpuAndNeuralEngine` when Core ML exposes an Apple Neural Engine and
@@ -286,7 +286,7 @@ a video backlog. Watch emits changes and does not write images.
 | `swipe` | `from`, `to` and `duration_ms` use the same bounds as Swipe. Include `revision` in live mode. |
 | `stats` | Live mode only. No arguments. |
 | `track` | Live mode only. Set `text` to follow one label or omit it to stop tracking. |
-| `frame` | `output` is a new absolute PNG path on this Mac. |
+| `frame` | `output` is a new absolute PNG path on this Mac. Video exports use the decoded frame at full resolution, with [local PNG encoding](remote-capture.md#video). |
 | `stop` | No arguments. Release this client. |
 
 For a tap or swipe add `expect` with a text selector and optional
