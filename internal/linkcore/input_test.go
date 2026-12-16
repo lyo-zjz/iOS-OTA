@@ -121,18 +121,6 @@ func TestControlInputAdmission(t *testing.T) {
 	if !validInputJSON([]byte(`{"value":"null"}`)) || validInputJSON([]byte(`{"point":[null,1]}`)) {
 		t.Fatal("invalid null handling")
 	}
-	tree := &ControlTree{Nodes: []ControlNode{{Role: "field", Focused: true, Identifier: "draft"}}}
-	if !focusedField(tree, "draft") || focusedField(tree, "other") {
-		t.Fatal("incorrect field")
-	}
-	tree.Nodes[0].Secure = true
-	if focusedField(tree, "") {
-		t.Fatal("password field accepted")
-	}
-	tree.Nodes = append(tree.Nodes, ControlNode{Role: "search", Focused: true})
-	if focusedField(tree, "") {
-		t.Fatal("multiple editors accepted")
-	}
 }
 
 func TestKeyboardReportsAndRelease(t *testing.T) {

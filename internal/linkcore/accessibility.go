@@ -110,6 +110,48 @@ func (a axArchive) numericFields(v any) map[uint64]any {
 	return m
 }
 
+func (a axArchive) firstResponder(root any, expected axKey) (axToken, error) {
+	if expected.pid == 0 || a.key(a.field(root, elementKey)) != expected {
+		return axToken{}, coded("tree_root_changed", "foreground root unavailable", nil)
+	}
+	fields := a.field(root, attributesKey)
+	keys, values := a.array(a.field(fields, "NS.keys")), a.array(a.field(fields, "NS.objects"))
+	var editor axToken
+	if len(keys) == len(values) && len(keys) <= 128 {
+		for i, key := range keys {
+			if a.number(key) != 3002 {
+				continue
+			}
+			if editor.pid != 0 {
+				return axToken{}, coded("field_changed", "conflicting first responders", nil)
+			}
+			editor = a.token(a.field(values[i], elementKey))
+			if editor.pid != expected.pid || editor.id == 0 || editor.app || editor.axKey == expected {
+				return axToken{}, coded("field_unavailable", "no current application editor", nil)
+			}
+		}
+	}
+	if editor.pid == 0 {
+		return axToken{}, coded("field_unavailable", "no current application editor", nil)
+	}
+	return editor, nil
+}
+
+func (a axArchive) editorPoint(view any, editor axKey, w, h float64) ([2]float64, error) {
+	if editor.pid == 0 || editor.id == 0 || a.key(a.field(view, elementKey)) != editor {
+		return [2]float64{}, coded("field_changed", "editor no longer matches", nil)
+	}
+	fields := a.numericFields(a.field(view, attributesKey))
+	bits := a.number(fields[2004])
+	b := axRect(a.text(a.field(fields[2003], "NS.rectval")))
+	x, y := max(0, b[0]), max(0, b[1])
+	right, bottom := min(w, b[0]+b[2]), min(h, b[1]+b[3])
+	if !editableTraits(bits) || !(x < right && y < bottom) {
+		return [2]float64{}, coded("field_unavailable", "select a visible ordinary editor", nil)
+	}
+	return [2]float64{(x + right) / 2, (y + bottom) / 2}, nil
+}
+
 func (a axArchive) snapshot(root any, expected axKey, w, h float64, stamp time.Time) (*ControlTree, error) {
 	if expected.pid == 0 || a.key(a.field(root, elementKey)) != expected {
 		return nil, coded("tree_root_changed", "foreground root unavailable", nil)

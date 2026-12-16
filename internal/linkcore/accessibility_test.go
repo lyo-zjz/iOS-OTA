@@ -111,6 +111,66 @@ func TestNativeLeaseRequiresControl(t *testing.T) {
 	}
 }
 
+func TestModalEditorUsesOnlyTheCurrentAppsResponder(t *testing.T) {
+	b := axBuilder{objects: []any{"$null"}, classes: map[string]plist.UID{}}
+	app, field := axKey{11, 10}, axKey{11, 16}
+	archive := func(id plist.UID) (axArchive, any) {
+		t.Helper()
+		data, err := plist.Marshal(map[string]any{"$objects": b.objects, "$top": map[string]any{"root": id}}, plist.BinaryFormat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, raw, err := openAX(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a, raw
+	}
+	root := func(editors ...axKey) (axArchive, any) {
+		var attrs []any
+		for _, k := range editors {
+			attrs = append(attrs, 3002, b.dict(elementKey, b.token(axToken{axKey: k})))
+		}
+		return archive(b.dict(elementKey, b.token(axToken{axKey: app, app: true}),
+			attributesKey, b.dict(attrs...), countKey, b.put(5)))
+	}
+	a, raw := root(field)
+	if _, err := a.snapshot(raw, app, 400, 800, time.Now()); errorCode(err) != "tree_incomplete" {
+		t.Fatal("partial application was made available to selectors", err)
+	}
+	owner, err := a.firstResponder(raw, app)
+	if err != nil || owner.axKey != field {
+		t.Fatal(err)
+	}
+	for _, ids := range [][]axKey{nil, {app}, {{12, 16}}, {{11, 0}}, {field, field}, {field, {11, 17}}} {
+		a, raw := root(ids...)
+		if _, err := a.firstResponder(raw, app); err == nil {
+			t.Fatal("unsafe responder", ids)
+		}
+	}
+	const active = 1<<18 | 1<<21
+	point := func(k axKey, traits int, rect string) ([2]float64, error) {
+		attrs := b.dict(2004, b.put(traits), 2003, b.object("NSValue", map[string]any{"NS.rectval": b.put(rect)}))
+		s, v := archive(b.dict(elementKey, b.token(axToken{axKey: k}), attributesKey, attrs))
+		return s.editorPoint(v, field, 400, 800)
+	}
+	const valid = "{{20, 500}, {360, 500}}"
+	if p, e := point(field, active, valid); e != nil || p != [2]float64{200, 650} {
+		t.Fatal(p, e)
+	}
+	if _, e := point(app, active, valid); e == nil {
+		t.Fatal("accepted the root")
+	}
+	if _, e := point(field, active, "{{2, 850}, {20, 10}}"); e == nil {
+		t.Fatal("accepted hidden editor")
+	}
+	for _, traits := range []int{0, 1 << 18, active | 1<<24, active | 1<<8, 1 << 21} {
+		if _, e := point(field, traits, valid); e == nil {
+			t.Fatal("unsafe field", traits)
+		}
+	}
+}
+
 func TestFreshEditorAttributes(t *testing.T) {
 	test := func(bits int, visible, enabled bool, id string, want bool) {
 		t.Helper()

@@ -153,20 +153,6 @@ func attachKeyboard(c touchChannel) (keyboard, error) {
 	return keyboard{channel: c, handle: id}, nil
 }
 
-func focusedField(tree *ControlTree, identifier string) bool {
-	count := 0
-	for _, n := range tree.Nodes {
-		if !n.Focused {
-			continue
-		}
-		if n.Secure || n.Disabled || (n.Role != "field" && n.Role != "search") || identifier != "" && n.Identifier != identifier {
-			return false
-		}
-		count++
-	}
-	return count == 1
-}
-
 type attachedKeyboard struct {
 	keyboard
 	ready   time.Time

@@ -228,7 +228,11 @@ func (i *inspector) close() {
 	*i = inspector{}
 }
 
-func (i *inspector) read(parent context.Context, device ios.DeviceEntry) (tree *ControlTree, err error) {
+func (i *inspector) read(parent context.Context, device ios.DeviceEntry) (*ControlTree, error) {
+	return i.inspect(parent, device, false)
+}
+
+func (i *inspector) inspect(parent context.Context, device ios.DeviceEntry, editorOnly bool) (tree *ControlTree, err error) {
 	if device.Rsd.GetPort(accessibilityService) == 0 {
 		return nil, coded("tree_unavailable", "remote accessibility is not advertised", nil)
 	}
@@ -305,7 +309,22 @@ func (i *inspector) read(parent context.Context, device ios.DeviceEntry) (tree *
 		return nil, err
 	}
 	received := time.Now().UTC()
-	tree, err = a.snapshot(view, root.axKey, w, h, received)
+	i.editor = axToken{}
+	if editorOnly {
+		// A sheet can hide siblings of the editor. Scope this request to
+		// the first responder itself, never to a partial control tree.
+		i.editor, err = a.firstResponder(view, root.axKey)
+		if err != nil {
+			return nil, err
+		}
+		a, view, err = c.ask(ctx, axSnapshot, i.editor)
+		if err != nil {
+			return nil, err
+		}
+		i.probe, err = a.editorPoint(view, i.editor.axKey, w, h)
+	} else {
+		tree, err = a.snapshot(view, root.axKey, w, h, received)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -316,31 +335,15 @@ func (i *inspector) read(parent context.Context, device ios.DeviceEntry) (tree *
 	if end.pid != start.pid {
 		return nil, coded("tree_changed", "a different app became active", nil)
 	}
-	i.editor = axToken{}
-	if focusedField(tree, "") {
-		attributes := a.numericFields(a.field(view, attributesKey))
-		i.editor = a.token(a.field(attributes[3002], elementKey))
-		for _, node := range tree.Nodes {
-			if node.Focused {
-				b := node.Bounds
-				i.probe = [2]float64{w * (b[0] + b[2]*.5), h * (b[1] + b[3]*.5)}
-			}
-		}
-	}
 	return tree, nil
 }
 
 func (i *inspector) confirmFocus(parent context.Context, device ios.DeviceEntry, identifier string) (err error) {
 	unavailable := coded("field_unavailable", "select one editable, non-secure field first", nil)
 	if i.editor.pid == 0 {
-		tree, e := i.read(parent, device)
-		if e != nil {
+		if _, e := i.inspect(parent, device, true); e != nil {
 			return e
 		}
-		if !focusedField(tree, identifier) {
-			return unavailable
-		}
-		return nil
 	}
 	if parent.Err() != nil {
 		return unavailable
@@ -374,10 +377,13 @@ func (i *inspector) confirmFocus(parent context.Context, device ios.DeviceEntry,
 	return nil
 }
 
+func editableTraits(traits uint64) bool {
+	return traits&(1<<21) != 0 && traits&((1<<24)|(1<<8)) == 0 &&
+		traits&((1<<18)|(1<<10)) != 0
+}
+
 func (a axArchive) editorMatches(v any, identifier string) bool {
 	fields := a.numericFields(v)
-	traits := a.number(fields[77])
-	return traits&(1<<21) != 0 && traits&((1<<24)|(1<<8)) == 0 &&
-		traits&((1<<18)|(1<<10)) != 0 && a.number(fields[27]) == 1 && a.number(fields[32]) == 1 &&
+	return editableTraits(a.number(fields[77])) && a.number(fields[27]) == 1 && a.number(fields[32]) == 1 &&
 		(identifier == "" || a.text(fields[25]) == identifier)
 }
