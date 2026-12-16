@@ -19,15 +19,16 @@ type screenUpdate struct {
 }
 
 type liveFeed struct {
-	display    *videoDisplay
-	worker     *visionWorker
-	generation uint64
-	initialCPU time.Duration
-	readOnly   bool
-	updates    chan screenUpdate
-	stopped    chan struct{}
-	stable     atomic.Pointer[observation]
-	target     atomic.Pointer[selector]
+	display     *videoDisplay
+	worker      *visionWorker
+	generation  uint64
+	initialCPU  time.Duration
+	readOnly    bool
+	settledOnly bool
+	updates     chan screenUpdate
+	stopped     chan struct{}
+	stable      atomic.Pointer[observation]
+	target      atomic.Pointer[selector]
 
 	sampled, full, regional           atomic.Uint64
 	discarded, failed, moves, settled atomic.Uint64
@@ -35,7 +36,7 @@ type liveFeed struct {
 
 func (c *controller) startLive(ctx context.Context, readOnly bool, worker *visionWorker) {
 	c.live = &liveFeed{
-		display: &c.display, generation: c.generation, worker: worker, readOnly: readOnly,
+		display: &c.display, generation: c.generation, worker: worker, readOnly: readOnly, settledOnly: c.feedback != "",
 		updates: make(chan screenUpdate, 1), stopped: make(chan struct{}),
 	}
 	c.live.initialCPU, _, _ = c.live.usage()
@@ -99,24 +100,36 @@ func processUsage() (time.Duration, int64) {
 // Refresh the evidence on the latest picture even if no frame arrived while
 // the client was thinking. Sender confirmations cannot satisfy an after gate.
 func (l *liveFeed) read(after time.Time) (*observation, error) {
+	s, err := l.checkedSample(after)
+	if err != nil {
+		return nil, err
+	}
+	s.release()
+	return &s.screen, nil
+}
+
+// Keep the validated pixels and their revision together. The caller owns
+// one buffer until it finishes reading text or encoding a preview.
+func (l *liveFeed) checkedSample(after time.Time) (*imageSample, error) {
 	known := l.stable.Load()
-	if known == nil {
+	if known == nil || known.Generation != l.generation {
 		return nil, errStale
 	}
 	s, err := l.display.sample(l.generation)
 	if err != nil {
 		return nil, err
 	}
-	s.release()
 	if !s.screen.Received.After(after) || s.screen.Frame < known.Frame || l.stable.Load() != known {
+		s.release()
 		return nil, errStale
 	}
 	if _, changed := changes(known, &s.screen); changed {
+		s.release()
 		return nil, errStale
 	}
 	s.screen.Revision = known.Revision
 	s.screen.Items = known.Items
-	return &s.screen, nil
+	return s, nil
 }
 
 const (
@@ -302,6 +315,11 @@ func (p *liveLoop) track(now time.Time, cur *observation) {
 	}
 	p.changed = now
 	p.shift = 0
+	// A feedback client needs the final row positions. Keep invalidating
+	// stale targets during motion without running unused scroll previews.
+	if p.settledOnly {
+		return
+	}
 	if prev != nil && prev.Width == cur.Width && prev.Height == cur.Height && region.bottom-region.top > .24 {
 		p.shift = verticalShift(&prev.grid, &cur.grid)
 	}

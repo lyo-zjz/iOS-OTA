@@ -10,7 +10,7 @@ int video_hardware_decoder(VideoDecoder *);
 void *video_image_copy(VideoDecoder *);
 void video_image_release(void *);
 void *video_png(void *, const uint8_t **, size_t *);
-void *video_jpeg(void *, const uint8_t **, size_t *);
+void *video_jpeg(void *, int, const uint8_t **, size_t *);
 void video_data_release(void *);
 enum { ControlTestWidth = 864, ControlTestHeight = 1536 };
 void *control_test_image(void);

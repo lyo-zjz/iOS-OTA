@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"image/jpeg"
 	"net"
 	"os"
 	"os/exec"
@@ -118,6 +119,9 @@ func TestLiveVideo(t *testing.T) {
 				t.Fatal(err)
 			}
 			replayLive(t, dir, fps, travel, clip)
+			if fps == 30 {
+				checkFeedbackCost(t, clip)
+			}
 		})
 	}
 	t.Run("recovery", func(t *testing.T) {
@@ -127,6 +131,57 @@ func TestLiveVideo(t *testing.T) {
 		}
 		checkWorkerRecovery(t, clip)
 	})
+}
+
+// Compare views of exactly the same synthetic, full-size HEVC frame.
+// Timing is diagnostic. Image dimensions and exact attribution are required.
+func checkFeedbackCost(t *testing.T, clip []byte) {
+	t.Helper()
+	c := &controller{ready: make(chan struct{}), feedback: "image"}
+	defer c.display.close()
+	size := int(binary.BigEndian.Uint32(clip))
+	f := &linkcore.VideoFrame{Sequence: 1, Key: true, Codec: "hevc", Bytes: size, ReceivedAt: time.Now()}
+	if err := c.consume(linkcore.Response{Generation: 1, Frame: f, MediaData: clip[4 : 4+size]}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := c.display.sample(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.release()
+	s.screen.Revision = 1
+	c.live = &liveFeed{generation: 1, display: &c.display, updates: make(chan screenUpdate, 1)}
+	c.live.stable.Store(&s.screen)
+	dir := t.TempDir()
+	var previewTime, exportTime time.Duration
+	var previewBytes, exportBytes int
+	const rounds = 8
+	for i := range rounds {
+		// The static picture remains confirmed during a slow local export.
+		if err := c.display.confirm(&linkcore.VideoStats{Frames: 1, SenderReports: 1, Packets: 1, SenderPackets: 1, ConfirmedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		view := c.nextView(t.Context(), 0, time.Time{})
+		previewTime += time.Since(start)
+		if view == nil || view.Revision != 1 || view.Frame != 1 || !view.Received.Equal(f.ReceivedAt) {
+			t.Fatal("missing or mismatched view")
+		}
+		config, err := jpeg.DecodeConfig(bytes.NewReader(view.JPEG))
+		if err != nil || config.Height != 960 || config.Width != 440 {
+			t.Fatal("invalid preview", config, err)
+		}
+		previewBytes += len(view.JPEG)
+		start = time.Now()
+		_, n, err := c.display.snapshot(filepath.Join(dir, strconv.Itoa(i)+".png"))
+		exportTime += time.Since(start)
+		if err != nil {
+			t.Fatal(err)
+		}
+		exportBytes += n
+	}
+	t.Logf("%d identical-frame checks, mean JPEG feedback %v (%d bytes), full PNG export %v (%d bytes)",
+		rounds, previewTime/rounds, previewBytes/rounds, exportTime/rounds, exportBytes/rounds)
 }
 
 // Control the exact child started by this test. No PID lookup or service

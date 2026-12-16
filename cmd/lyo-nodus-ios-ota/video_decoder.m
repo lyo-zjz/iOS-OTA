@@ -147,9 +147,9 @@ void video_decoder_destroy(VideoDecoder *d) {
 }
 
 // Use the hardware-backed YUV image directly, and downsample only for display.
-void *video_jpeg(void *buffer, const uint8_t **bytes, size_t *length) {
+void *video_jpeg(void *buffer, int maxDimension, const uint8_t **bytes, size_t *length) {
     @autoreleasepool {
-        if (!buffer) return NULL;
+        if (!buffer || maxDimension <= 0) return NULL;
         static CIContext *context;
         static CGColorSpaceRef space;
         static dispatch_once_t once;
@@ -158,7 +158,7 @@ void *video_jpeg(void *buffer, const uint8_t **bytes, size_t *length) {
             space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
         });
         CIImage *image = [CIImage imageWithCVPixelBuffer:(CVPixelBufferRef)buffer];
-        CGFloat scale = MIN(1.0, 1600.0 / MAX(image.extent.size.height, image.extent.size.width));
+        CGFloat scale = MIN(1.0, maxDimension / MAX(image.extent.size.height, image.extent.size.width));
         if (scale < 1) {
             CGSize size = image.extent.size;
             CGAffineTransform fit = CGAffineTransformMakeScale(round(scale * size.width) / size.width,

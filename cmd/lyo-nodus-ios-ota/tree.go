@@ -163,6 +163,7 @@ func (c *controller) launch(ctx context.Context, raw []byte) (any, error) {
 		return result, nil
 	}
 	result.Sent = new(true)
+	result.releasedAt = reply.Input.At
 	if p.Expect == nil {
 		result.Outcome = "sent"
 		result.Reason = ""

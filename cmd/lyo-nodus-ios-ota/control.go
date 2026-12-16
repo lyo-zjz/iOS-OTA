@@ -15,6 +15,7 @@ import (
 )
 
 type controlOptions struct {
+	feedback                               string
 	keyboard, web, vnc, prepare, audio     bool
 	clipboard                              bool
 	profile                                string
@@ -39,6 +40,7 @@ func parseControl(args []string) (controlOptions, error) {
 	f.BoolVar(&o.read, "read", false, "read the screen once using Vision on the Mac")
 	f.BoolVar(&o.watch, "watch", false, "report changes to on-screen text until the session ends")
 	f.BoolVar(&o.live, "live", false, "observe screen changes while accepting interactive commands")
+	f.StringVar(&o.feedback, "feedback", "", "return the next settled view with each live action (text or image)")
 	if err := f.Parse(args); err != nil {
 		return o, err
 	}
@@ -50,6 +52,9 @@ func parseControl(args []string) (controlOptions, error) {
 	}
 	if err := required(o.profile, "--profile"); err != nil {
 		return o, err
+	}
+	if o.feedback != "" && (!o.live || (o.feedback != "text" && o.feedback != "image")) {
+		return o, errors.New("use --feedback text or --feedback image with --live")
 	}
 	modes := 0
 	for _, m := range []bool{o.check, o.watch, o.read, o.tree, o.native, o.web, o.vnc, o.live} {
@@ -148,6 +153,7 @@ func control(args []string) error {
 // recognition, stdin, the user's stdout or a verification timer.
 type controller struct {
 	live       *liveFeed
+	feedback   string
 	keyboard   bool
 	audio      *systemAudio
 	clipboard  bool
@@ -227,7 +233,8 @@ func runControl(parent context.Context, o controlOptions, input io.Reader, outpu
 	defer cancel()
 	c := &controller{
 		keyboard: o.keyboard, clipboard: o.clipboard, native: o.native,
-		abort: cancel, ready: make(chan struct{}),
+		feedback: o.feedback,
+		abort:    cancel, ready: make(chan struct{}),
 		actions: make(chan linkcore.VideoAction), receipts: make(chan linkcore.Response, 1),
 	}
 	defer c.display.close()

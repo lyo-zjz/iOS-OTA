@@ -160,7 +160,7 @@ func (c *controller) viewerAction(ctx context.Context, a viewerAction, shown *ob
 		r.Result, err = c.execute(ctx, rpcRequest{Method: a.Method, Params: a.Params})
 	}
 	if err != nil {
-		r.Error = &rpcError{-32000, err.Error(), "not_sent"}
+		r.Error = notSent(-32000, err.Error())
 	}
 	return r
 }

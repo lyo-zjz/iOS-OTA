@@ -131,9 +131,13 @@ func (v *videoDisplay) snapshot(path string) (linkcore.VideoFrame, int, error) {
 }
 
 func (s *imageSample) jpeg() ([]byte, error) {
+	return s.scaledJPEG(1600)
+}
+
+func (s *imageSample) scaledJPEG(maxDimension int) ([]byte, error) {
 	var size C.size_t
 	var ptr *C.uint8_t
-	data := C.video_jpeg(s.pixels, &ptr, &size)
+	data := C.video_jpeg(s.pixels, C.int(maxDimension), &ptr, &size)
 	if data == nil {
 		return nil, errors.New("image_encoding_failed")
 	}

@@ -23,9 +23,14 @@ type rpcRequest struct {
 }
 
 type rpcError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-	Outcome string `json:"outcome"`
+	Code    int           `json:"code"`
+	Message string        `json:"message"`
+	Outcome string        `json:"outcome"`
+	Data    *feedbackView `json:"data,omitempty"`
+}
+
+func notSent(code int, message string) *rpcError {
+	return &rpcError{Code: code, Message: message, Outcome: "not_sent"}
 }
 
 type rpcReply struct {
@@ -104,10 +109,16 @@ func strictObject(raw []byte, target any) bool {
 
 func (c *controller) serve(ctx context.Context, in io.Reader, out *json.Encoder) error {
 	var updates <-chan screenUpdate
-	if c.live != nil {
+	params := map[string]any{"generation": c.generation, "session_id": c.sessionID, "native": c.native, "live": c.live != nil}
+	if c.feedback != "" {
+		params["feedback"] = c.feedback
+		if view := c.nextView(ctx, 0, time.Time{}); view != nil {
+			params["view"] = view
+		}
+	} else if c.live != nil {
 		updates = c.live.updates
 	}
-	ready := map[string]any{"jsonrpc": "2.0", "method": "ready", "params": map[string]any{"generation": c.generation, "session_id": c.sessionID, "native": c.native, "live": c.live != nil}}
+	ready := map[string]any{"jsonrpc": "2.0", "method": "ready", "params": params}
 	if err := out.Encode(ready); err != nil {
 		return err
 	}
@@ -167,24 +178,28 @@ func (c *controller) dispatch(ctx context.Context, line []byte, seen map[string]
 	reply := rpcReply{Version: "2.0"}
 	var req rpcRequest
 	if !utf8.Valid(line) || !json.Valid(line) {
-		reply.Error = &rpcError{-32700, "parse_error", "not_sent"}
+		reply.Error = notSent(-32700, "parse_error")
 		return reply, false
 	}
 	if jsonValue(json.NewDecoder(bytes.NewReader(line)), 0) != nil || !strictObject(line, &req) || req.Version != "2.0" || req.Method == "" {
-		reply.Error = &rpcError{-32600, "invalid_request", "not_sent"}
+		reply.Error = notSent(-32600, "invalid_request")
 		return reply, false
 	}
 	key, valid := requestKey(req.ID)
 	if !valid {
-		reply.Error = &rpcError{-32600, "invalid_id", "not_sent"}
+		reply.Error = notSent(-32600, "invalid_id")
 		return reply, false
 	}
 	reply.ID = req.ID
 	if seen[key] {
-		reply.Error = &rpcError{-32600, "duplicate_id", "not_sent"}
+		reply.Error = notSent(-32600, "duplicate_id")
 		return reply, false
 	}
 	seen[key] = true
+	var before uint64
+	if c.feedback != "" {
+		before = c.live.settled.Load()
+	}
 	result, err := c.execute(ctx, req)
 	if err != nil {
 		code := -32000
@@ -194,8 +209,15 @@ func (c *controller) dispatch(ctx context.Context, line []byte, seen map[string]
 		case errMethod:
 			code = -32601
 		}
-		reply.Error = &rpcError{code, err.Error(), "not_sent"}
+		reply.Error = notSent(code, err.Error())
+		if err == errStale && c.feedback != "" {
+			reply.Error.Data = c.nextView(ctx, 0, time.Time{})
+		}
 		return reply, false
+	}
+	if action, ok := result.(actionResult); ok && c.feedback != "" && !action.releasedAt.IsZero() {
+		action.View = c.nextView(ctx, before, action.releasedAt)
+		result = action
 	}
 	reply.Result = result
 	return reply, req.Method == "stop"
@@ -224,7 +246,7 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 		var p struct {
 			Text *string `json:"text,omitempty"`
 		}
-		if c.live == nil || c.live.readOnly || !strictObject(r.Params, &p) {
+		if c.live == nil || c.live.readOnly || c.feedback != "" || !strictObject(r.Params, &p) {
 			return nil, errParams
 		}
 		var target *selector
@@ -256,6 +278,12 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 		}
 		if c.native || r.Method == "tree" {
 			return c.nativeRead(ctx, time.Time{})
+		}
+		if c.feedback != "" {
+			if view := c.nextView(ctx, 0, time.Time{}); view != nil {
+				return view, nil
+			}
+			return nil, errTimeout
 		}
 		return c.observe(ctx, time.Time{})
 	case "find", "wait":
@@ -338,13 +366,15 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 }
 
 type actionResult struct {
-	Restored *bool                  `json:"clipboard_restored,omitempty"`
-	Outcome  string                 `json:"outcome"`
-	Sent     *bool                  `json:"sent"`
-	Verified bool                   `json:"verified"`
-	Reason   string                 `json:"reason,omitempty"`
-	Evidence *observation           `json:"evidence,omitempty"`
-	Receipt  *linkcore.SwipeReceipt `json:"receipt,omitempty"`
+	releasedAt time.Time
+	View       *feedbackView          `json:"view,omitempty"`
+	Restored   *bool                  `json:"clipboard_restored,omitempty"`
+	Outcome    string                 `json:"outcome"`
+	Sent       *bool                  `json:"sent"`
+	Verified   bool                   `json:"verified"`
+	Reason     string                 `json:"reason,omitempty"`
+	Evidence   *observation           `json:"evidence,omitempty"`
+	Receipt    *linkcore.SwipeReceipt `json:"receipt,omitempty"`
 }
 
 type actionCheck struct {
@@ -485,6 +515,7 @@ func (c *controller) send(ctx context.Context, a linkcore.VideoAction, expect *s
 }
 
 func (c *controller) verify(ctx context.Context, result actionResult, expect *selector, timeout time.Duration, at time.Time) actionResult {
+	result.releasedAt = at
 	if expect == nil {
 		result.Outcome = "sent"
 		return result
