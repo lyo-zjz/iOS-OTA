@@ -1,10 +1,28 @@
 # iOS OTA Architecture
 
-Document revision: `2.14.2`
+Document revision: `2.15.0`
 
 Revised: `2026-12-16`
 
 ## Control
+
+Control 2.19.0 keeps phone keyboard entry in the live client. Feedback
+sessions reject external keyboard and pasteboard attachment. Keep only
+the last delivered observation for a keyboard decision. Its grid, labels
+and revision expire with this client. Inspect current keys and a unique
+visible anchor above them before touching the display. A narrow insertion
+point can blink between decisions. Restrict revalidation to the keyboard,
+the same generation and geometry and an otherwise matching screen.
+Ordinary taps, drags and other input retain the strict revision check.
+
+Use a single current text request and the existing digitizer channel.
+Resolve each letter on the observed QWERTY layout and require fresh visual
+feedback before continuing. Pinyin selection requires an exact, unique
+visible candidate. Never infer a candidate from its rank. Stop on an
+unconfirmed step or target change. Report partial progress without a
+replay. Text entry cannot submit. No new daemon call or app-specific flow
+is involved. A visual launch expectation checks a unique screen label
+while native launch validation also identifies the foreground process.
 
 Version 2.0.0 adds [Control](control.md). A local client uses the same
 owner socket, exclusive device lease, authenticated session and bounded

@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.18.1 · 2026-12-16
+Revision 2.19.0 · 2026-12-16
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -144,6 +144,35 @@ gesture duration. It excludes JSON encoding, output transport and the
 agent's decision time. Compare it with the time between deliberate actions
 to locate delays outside the controller.
 
+## Phone keyboard
+
+In Control 2.19.0, use `--live --feedback text` or `--live --feedback image`
+with the iPhone keyboard. These sessions reject `--keyboard` and
+`--clipboard`. Choose an ordinary editable field on the intended page.
+Check its current text and keyboard. Supply the last delivered revision
+and a unique, confident visible label above the keyboard as `anchor`.
+
+~~~json
+{"jsonrpc":"2.0","id":7,"method":"type","params":{"revision":12,"anchor":"Notes","value":"ceshi","candidate":"测试"}}
+~~~
+
+`value` is one spelling of 1–48 lowercase letters on the visible
+QWERTY layout. For Chinese use full Pinyin and the exact desired
+`candidate`. Without a candidate the phone keeps its current composition.
+The Mac inspects the next live picture before each new key and counts
+released touches in `taps`. An exact visible suggestion can be selected
+once. Check the returned view for the actual result. A partial or
+uncertain action stops there. Never repeat the spelling after a timeout.
+Use `read` to resolve the result.
+
+For a single deliberate keyboard touch, supply `key` with the latest
+`revision`, the same kind of `anchor` and one normalized `point` on the
+visible key or candidate. This allows individual decisions about keyboard
+layout, punctuation and editing. Only a narrow caret change above the
+keyboard may be tolerated between observations. A changed page or key
+layout requires a new decision. Keep submission separate and check the
+entire draft and destination first. Never type into protected fields.
+
 ## Live observation
 
 Use `--live` to receive JSON-RPC `screen` notifications while the same process
@@ -282,7 +311,8 @@ shares the change detector, skips scrolling previews and prints settled
 full-screen changes without enabling input. Neither mode starts a
 background capture service.
 
-Live mode requires `--keyboard` for `key` or `type`. A normal tap on a phone
+Event-stream live mode requires `--keyboard` for hardware `key` or `type`.
+For visible input use [Phone keyboard](#phone-keyboard). A normal tap on a phone
 keyboard stays a touch. Clipboard access still requires `--clipboard`.
 
 ### Local video check
@@ -371,6 +401,11 @@ launch and the expected control appears exactly once. A running app can
 already show that control. A timeout never sends another launch. Check
 the current page if delivery or verification is uncertain. Use Sample
 separately for process metrics.
+
+In feedback mode a visual `expect` with `text` can instead wait for
+a unique visible label on a new picture. Use it only for a label missing
+from the previous page. This verifies a visible transition, without a
+foreground process assertion. Inspect the returned page before acting.
 
 ## Live pointer
 
@@ -544,7 +579,9 @@ not describe the same portrait screen, or the response times out.
 The direct service depends on iOS version and the developer image.
 UI tests remain the authority for application assertions.
 
-## Keys, buttons and clipboard
+## External keyboard, buttons and clipboard
+
+The hardware key and clipboard methods below apply outside feedback sessions.
 
 Add `--clipboard` to a Control session only when the operator needs text
 transfer. Clipboard access is off otherwise. Use `--keyboard` to attach the phone's temporary hardware keyboard at
