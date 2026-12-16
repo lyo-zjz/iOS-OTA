@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.19.0 · 2026-12-16
+Revision 2.19.1 · 2026-12-16
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -143,6 +143,25 @@ from dispatch through verification and view preparation. It includes the
 gesture duration. It excludes JSON encoding, output transport and the
 agent's decision time. Compare it with the time between deliberate actions
 to locate delays outside the controller.
+
+### Focus on controls
+
+When part of a page keeps changing, select its heading and the control
+area needed for the next decision. Read both rectangles from live video or
+native controls. Use normalized left, top, width and height. For example,
+
+~~~json
+{"jsonrpc":"2.0","id":2,"method":"read","params":{"focus":{"anchor":"Notes","heading":[0.2,0.05,0.6,0.06],"area":[0,0.82,1,0.15]}}}
+~~~
+
+This replaces the previous observation. The image still shows the whole
+page. Inspect the current target before acting. Only recognized elements
+in the two regions are retained. The heading must match exactly once
+before a tap. Taps and phone keys must remain in the control area. Drags
+and continuous touch are disabled until focus clears. Re-select the area
+after a layout change. Use `read` with `{"focus":{}}` to clear focus.
+An image read can return a preview with no usable revision. Inspect it
+to choose which controls to read. It cannot authorize input.
 
 ## Phone keyboard
 

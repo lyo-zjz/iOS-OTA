@@ -1,10 +1,18 @@
 # iOS OTA Architecture
 
-Document revision: `2.15.0`
+Document revision: `2.15.1`
 
 Revised: `2026-12-16`
 
 ## Control
+
+Control 2.19.1 supports a user-selected heading and a separate control
+area in live feedback. The latest image remains intact. Track recognition
+and freshness within those regions independently of the rest of the page.
+Bind every focused touch to the unique anchor and current in-bounds target.
+Reset recognition and expire the old revision when focus changes. Never
+use a preview without a revision as input evidence. The ordinary tracking
+mode and daemon are unchanged.
 
 Control 2.19.0 keeps phone keyboard entry in the live client. Feedback
 sessions reject external keyboard and pasteboard attachment. Keep only
