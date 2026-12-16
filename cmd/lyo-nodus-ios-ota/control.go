@@ -162,6 +162,14 @@ type controller struct {
 }
 
 func (c *controller) consume(r linkcore.Response) error {
+	if r.Event == "video_stats" {
+		// Reports can precede the first picture. They neither establish a
+		// generation nor prove that the current pixels are still fresh.
+		if !c.native && c.generation != 0 && r.Generation == c.generation && r.Video != nil {
+			c.display.recordReceiver(*r.Video)
+		}
+		return nil
+	}
 	if r.Event == "video_confirmed" {
 		if c.native || r.Generation != c.generation {
 			return errors.New("invalid_display_session")

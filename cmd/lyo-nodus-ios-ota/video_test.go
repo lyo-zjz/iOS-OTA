@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"image/png"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -54,6 +55,20 @@ func TestVideoCommandScope(t *testing.T) {
 var redBlueFrames = map[string]string{
 	"h264": "AAAACydkAAusVlDBHgQdAAAABCjuPLAAAABeJbggH94I48b+/t+SxgUUOj6fJtTgAAU7c3Vvm00tdLar5SCppsO19BGE2E3IwIPvTAMvI0ABrNpoPdDiexxejASP9ZqYGOZea6rvWg9AMsHeVmIfes1AwnrbLlV/0A==",
 	"hevc": "AAAAGEABDAH//wFgAAADALAAAAMAAAMAPBXAkAAAAB5CAQEBYAAAAwCwAAADAAADADygFCAgcGPiBXuRZUQAAAAHRAHALLwUyQAAAEgoAa8xC7RO6msTf/0w6/v++HovLJlwTdu0Labv36AUd2pHaJEJFX+CMb5s2Abjt3/vgQvf7r/VIGt/wY/cpaCAAtdB5zsE6YA=",
+}
+
+func TestDecoderRejectsMissingOrDroppedPictures(t *testing.T) {
+	binary := filepath.Join(t.TempDir(), "callback")
+	compile := exec.CommandContext(t.Context(), "xcrun", "clang",
+		"-framework", "Foundation", "-framework", "CoreMedia", "-framework", "CoreVideo",
+		"-framework", "VideoToolbox", "-framework", "CoreImage", "-framework", "ImageIO",
+		"-framework", "CoreGraphics", "testdata/decoder.m", "-o", binary)
+	if out, err := compile.CombinedOutput(); err != nil {
+		t.Fatalf("compile: %v %s", err, out)
+	}
+	if out, err := exec.CommandContext(t.Context(), binary).CombinedOutput(); err != nil {
+		t.Fatalf("callback: %v %s", err, out)
+	}
 }
 
 func TestVideoDecodeAndLocalFrame(t *testing.T) {

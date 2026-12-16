@@ -31,6 +31,7 @@ type videoDisplay struct {
 	decoder       *C.VideoDecoder
 	preview       unsafe.Pointer
 	last          linkcore.VideoFrame
+	receiver      linkcore.VideoStats
 	confirmed     time.Time
 	width, height int
 }
@@ -90,14 +91,22 @@ func (v *videoDisplay) portrait() bool {
 	return v.decoder != nil && v.width > 0 && v.width < v.height && (fresh(v.last.ReceivedAt, time.Now()) || fresh(v.confirmed, time.Now()))
 }
 
-func (v *videoDisplay) decoderStats() (string, uint64, *bool) {
+func (v *videoDisplay) recordReceiver(report linkcore.VideoStats) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if report.ElapsedMS > v.receiver.ElapsedMS && report.Frames == v.last.Sequence {
+		v.receiver = report
+	}
+}
+
+func (v *videoDisplay) decoderStats() (string, uint64, *bool, linkcore.VideoStats) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	var hardware *bool
 	if state := C.video_hardware_decoder(v.decoder); state >= 0 {
 		hardware = new(state == 1)
 	}
-	return v.last.Codec, v.last.Sequence, hardware
+	return v.last.Codec, v.last.Sequence, hardware, v.receiver
 }
 
 func (v *videoDisplay) snapshot(path string) (linkcore.VideoFrame, int, error) {

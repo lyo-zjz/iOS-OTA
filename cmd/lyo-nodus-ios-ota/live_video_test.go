@@ -335,6 +335,12 @@ func replayLive(t *testing.T, dir string, fps, travel int, clip []byte) {
 		if _, err := conn.Write(clip[4 : 4+n]); err != nil {
 			t.Fatal(err)
 		}
+		if (i+1)%fps == 0 {
+			stats := linkcore.VideoStats{ElapsedMS: int64((i+1)/fps) * 1000, Frames: frame.Sequence, Packets: frame.Sequence}
+			if err := write.Encode(linkcore.Response{OK: true, Event: "video_stats", Generation: 1, Video: &stats}); err != nil {
+				t.Fatal(err)
+			}
+		}
 		clip = clip[4+n:]
 	}
 	if len(clip) != 0 {
@@ -434,6 +440,7 @@ func replayLive(t *testing.T, dir string, fps, travel int, clip []byte) {
 			t.Logf("stats %s", event.Result)
 			var stats struct {
 				Full, Regional, Failed, Decoded int
+				Video                           linkcore.VideoStats
 				CPU                             float64 `json:"stream_cpu_us"`
 				Peak                            int64   `json:"peak_rss_bytes"`
 				ClientPeak                      int64   `json:"client_peak_rss_bytes"`
@@ -447,6 +454,10 @@ func replayLive(t *testing.T, dir string, fps, travel int, clip []byte) {
 			}
 			if stats.Model != liveModel || (stats.Units != "cpuAndNeuralEngine" && stats.Units != "cpuOnly") {
 				t.Errorf("unexpected live model %q with compute units %q", stats.Model, stats.Units)
+			}
+			if stats.Video.Frames == 0 || stats.Video.ElapsedMS*int64(fps) != int64(stats.Video.Frames)*1000 ||
+				stats.Decoded < int(stats.Video.Frames) || stats.Decoded-int(stats.Video.Frames) > fps {
+				t.Fatalf("wrong periodic receiver measurements: %+v decoded=%d", stats.Video, stats.Decoded)
 			}
 			if stats.ClientPeak <= 0 || stats.WorkerPeak <= 0 || stats.Peak != stats.ClientPeak+stats.WorkerPeak {
 				t.Error("incorrect client and worker peak memory accounting")

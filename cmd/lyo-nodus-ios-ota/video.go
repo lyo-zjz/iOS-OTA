@@ -195,8 +195,9 @@ func (v *videoClient) consume(r linkcore.Response) error {
 		}
 		v.decoded++
 		if v.decoded == 1 {
+			_, _, hardware, _ := v.display.decoderStats()
 			v.log(map[string]any{"ok": true, "event": "video_ready", "generation": r.Generation, "frame": r.Frame,
-				"width": width, "height": height, "setup_ms": time.Since(v.start).Milliseconds()})
+				"width": width, "height": height, "hardware_decode": hardware, "setup_ms": time.Since(v.start).Milliseconds()})
 		}
 		return nil
 	}

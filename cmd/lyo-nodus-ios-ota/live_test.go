@@ -153,6 +153,43 @@ func fixtureLive(t *testing.T) (*controller, *observation) {
 	return c, &s.screen
 }
 
+func TestLiveTransportCountersDoNotRefreshTheScreen(t *testing.T) {
+	c, known := fixtureLive(t)
+	before := c.display.confirmed
+	report := linkcore.VideoStats{
+		ElapsedMS: 1000, Frames: 1, Packets: 29, Lost: 2, Skipped: 1, MediaBytes: 4096,
+		SenderReports: 1, SenderPackets: 31, ConfirmedAt: time.Now(),
+	}
+	send := func(generation uint64, r *linkcore.VideoStats) {
+		t.Helper()
+		if err := c.consume(linkcore.Response{Event: "video_stats", Generation: generation, Video: r}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(7, &report)
+	send(8, nil)
+	if _, ok := c.live.stats()["video"]; ok {
+		t.Fatal("accepted missing or foreign receiver statistics")
+	}
+	send(8, &report)
+	saved := report
+	report.Lost++
+	send(8, &linkcore.VideoStats{ElapsedMS: 900, Frames: 1})
+	send(8, &linkcore.VideoStats{ElapsedMS: 2000, Frames: 2})
+	c.live.discarded.Store(4)
+	c.live.failed.Store(3)
+	stats := c.live.stats()
+	if stats["video"] != saved || stats["decoded"] != uint64(1) ||
+		stats["discarded"] != uint64(4) || stats["failed"] != uint64(3) {
+		t.Fatalf("unrelated or mutable counts: %v", stats)
+	}
+	report.ElapsedMS = 2000
+	send(8, &report)
+	if c.live.stats()["video"] != report || c.display.confirmed != before || c.live.stable.Load() != known {
+		t.Fatal("a report must update only the measurement interval")
+	}
+}
+
 func TestLiveAdmissionAndReceipts(t *testing.T) {
 	c, known := fixtureLive(t)
 	ctx := t.Context()

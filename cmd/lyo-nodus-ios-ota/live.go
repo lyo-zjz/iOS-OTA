@@ -53,12 +53,15 @@ func (l *liveFeed) notify(event screenUpdate) {
 }
 
 func (l *liveFeed) stats() map[string]any {
-	codec, decoded, hardware := l.display.decoderStats()
+	codec, decoded, hardware, receiver := l.display.decoderStats()
 	stats := map[string]any{
 		"codec": codec, "decoded": decoded, "hardware_decode": hardware,
 		"sampled": l.sampled.Load(), "full": l.full.Load(), "regional": l.regional.Load(),
 		"discarded": l.discarded.Load(), "failed": l.failed.Load(),
 		"moves": l.moves.Load(), "settled": l.settled.Load(),
+	}
+	if receiver.ElapsedMS > 0 {
+		stats["video"] = receiver
 	}
 	if l.worker != nil {
 		stats["worker_restarts"] = l.worker.restarts.Load()

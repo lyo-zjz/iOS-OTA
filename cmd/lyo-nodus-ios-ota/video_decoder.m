@@ -15,11 +15,16 @@ struct VideoDecoder {
 static void received(void *context, void *ref, OSStatus status, VTDecodeInfoFlags flags,
                      CVImageBufferRef image, CMTime pts, CMTime duration) {
     VideoDecoder *decoder = context;
-    decoder->status = status;
-    if (!status && image) {
-        CVBufferRelease(decoder->image);
-        decoder->image = CVBufferRetain(image);
+    // A callback may report noErr with no usable picture. Never stamp
+    // the previous image with this input's sequence or receipt time.
+    if (status || !image || (flags & kVTDecodeInfo_FrameDropped)) {
+        decoder->status = status ?: kVTVideoDecoderBadDataErr;
+        return;
     }
+    CVImageBufferRef previous = decoder->image;
+    decoder->image = CVBufferRetain(image);
+    CVBufferRelease(previous);
+    decoder->status = noErr;
 }
 
 static void resetDecoder(VideoDecoder *decoder) {
@@ -116,9 +121,11 @@ int video_decode(VideoDecoder *d, const uint8_t *p, size_t size, int hevc, int *
         CFRelease(block);
         if (status) return status;
         d->status = kVTVideoDecoderBadDataErr;
-        status = VTDecompressionSessionDecodeFrame(d->session, sample, 0, NULL, NULL);
+        VTDecodeInfoFlags flags = 0;
+        status = VTDecompressionSessionDecodeFrame(d->session, sample, 0, NULL, &flags);
         CFRelease(sample);
         if (status || d->status) return status ?: d->status;
+        if (flags & kVTDecodeInfo_FrameDropped) return kVTVideoDecoderBadDataErr;
         *width = (int)CVPixelBufferGetWidth(d->image);
         *height = (int)CVPixelBufferGetHeight(d->image);
         return 0;
