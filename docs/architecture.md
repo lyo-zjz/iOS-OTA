@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.14.1`
+Document revision: `2.14.2`
 
 Revised: `2026-12-16`
 
@@ -516,8 +516,8 @@ readback and capture acceptance remain separate observations.
 
 ### Independent Mac bridges
 
-MacBook Air and Mac mini may each install the existing 1.3.2 bridge binary as
-their own per-user service. Each host owns a separate profile, control socket,
+MacBook Air and Mac mini each run their own per-user service.
+Each host owns a separate profile, control socket,
 RemotePairing identity and key material. Pair the Mac mini independently;
 do not copy the MacBook's pairing record or alter its trusted identity.
 Installing a binary does not establish a second authenticated bridge.
@@ -550,12 +550,26 @@ exited, Mac mini reported `active`, generation 1, while MacBook Air remained
 `active`, generation 3, with its previous counters unchanged. No app install,
 location operation, VPN toggle or MacBook service restart was performed.
 
-The owner reported that **iOS OTA Mac Mini** was absent from the phone's paired
-Mac list after pairing. The outgoing handshake and signed pairing information
-both use the requested name, but phone-side list retention is not accepted.
-A refreshed list readback is pending; successful transport authentication must
-not be reported as proof of the phone's display or attributed to an iOS display
-bug without evidence. Keep both working identities intact during diagnosis.
+On December 16, 2026 the phone still showed a single **iOS OTA** row with
+a laptop icon. Its screen-sharing history included intervals matching the
+Mac mini's live display sessions. The separate **Mac mini** row showed
+a different pairing date from the September component registration.
+The hosts had distinct public keys and host identifiers for the same
+phone. Each independently read an installed app and completed a wireless
+install on its original session after the switch to cellular.
+
+The detail screen showed the fixed serial value used in the
+[pymobiledevice3 11.12.4 pairing metadata](https://github.com/doronz88/pymobiledevice3/blob/v11.12.4/pymobiledevice3/remote/tunnel_service.py#L1844-L1852).
+The repeated metadata could explain the presentation. The fields iOS
+uses to group entries remain unverified. Diagnose each Mac through its
+chosen profile, authenticated read and service check. Keep both trusted
+records intact. Do not rotate keys or remove a row to change its icon.
+
+When measuring idle time on a shared Mac, check for other work. A
+stable session can still be transferring an app or streaming frames.
+Compare the same daemon's PID, cumulative TCP counters, install count
+and session identity at the start and end before the next device read.
+If the counters change, separate the active interval from idle timing.
 
 | Stage | Authority |
 | --- | --- |

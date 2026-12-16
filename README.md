@@ -86,6 +86,11 @@ on both devices. A development signing identity is needed to build your own apps
    ```
 
    Use the returned device identifier and record path below. Reuse the record on subsequent connections.
+
+   For a second Mac, use its own pairing and select the host explicitly.
+   Settings can show a single iOS OTA row for two working bridges.
+   [Verify both Macs independently](docs/architecture.md#independent-mac-bridges)
+   before changing any pairings.
    </details>
 
 3. Set the phone’s pairing identifier, Tailscale IP and absolute pairing record path in your shell, then configure the bridge.
@@ -154,4 +159,4 @@ iOS 27 可以使用 [Swipe](docs/remote-capture.md#swipe) 在当前配对隧道�
 在每次操作后接收最新稳定画面的文字和坐标。判断图标、开关或选中状态时可选
 `--live --feedback image`。每次只执行当前选择的动作。收到新画面后核对结果，再决定下一步。
 
-<!-- Documentation revision: 1.11.1 -->
+<!-- Documentation revision: 1.11.2 -->
