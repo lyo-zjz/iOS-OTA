@@ -1,10 +1,18 @@
 # iOS OTA Architecture
 
-Document revision: `2.15.1`
+Document revision: `2.15.2`
 
 Revised: `2026-12-16`
 
 ## Control
+
+The optional [interactive simulator check](control.md#interactive-simulator-check)
+is compiled in the test target only. A CoreSimulator identifier and the
+selected display bind the input session and packed pixel stream. Reuse
+the synthetic fixture's HEVC writer for live simulator frames. Send
+length-prefixed access units and one receipt per gesture through an
+ephemeral fixture socket. Test builds never discover a physical device or
+replace the installed service. The production binary has no AXe dependency.
 
 Control 2.19.1 supports a user-selected heading and a separate control
 area in live feedback. The latest image remains intact. Track recognition

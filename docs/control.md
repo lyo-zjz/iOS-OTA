@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.19.1 · 2026-12-16
+Revision 2.19.2 · 2026-12-16
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -367,6 +367,33 @@ source .build/build-env.sh
 GOWORK="$workspace_file" GOCACHE="$cache_directory/go-build" GOMODCACHE="$cache_directory/go-mod" \
   LYO_NODUS_IOS_OTA_TEST_VIDEO=1 "$go_binary" test -v -count=1 -run '^TestLiveVideo$' ./cmd/lyo-nodus-ios-ota
 ~~~
+
+### Interactive simulator check
+
+Control Fixture can run the built Control client against a booted
+iPhone simulator on the development Mac. This opt-in test requires
+[AXe 2.3.0](https://github.com/cameroncooke/AXe/releases/tag/v2.3.0)
+on the path. Start the simulator and open the intended test page first.
+After `./scripts/build.sh`, compile the test binary and run it directly
+to keep interactive standard input available.
+
+~~~sh
+source .build/build-env.sh
+GOWORK="$workspace_file" GOCACHE="$cache_directory/go-build" \
+  GOMODCACHE="$cache_directory/go-mod" "$go_binary" test -c \
+  -o .build/control-fixture.test ./cmd/lyo-nodus-ios-ota
+LYO_NODUS_IOS_OTA_SIMULATOR="$SIMULATOR_UDID" \
+  .build/control-fixture.test -test.run '^TestControlFixtureSimulator$'
+~~~
+
+Use an explicit booted simulator UUID. The test checks membership in
+CoreSimulator before starting capture or accepting input. It binds to
+one portrait screen, streams it into VideoToolbox and connects the
+candidate CLI to a private temporary socket. Use the same JSON requests
+as for live text feedback. Select each action from the current view.
+Only taps, swipes and stop can reach the simulator transport. No keyboard
+attachment, clipboard, phone profile, network listener or saved sequence
+is used. Simulator latency excludes physical wireless transport.
 
 ## Visual operations
 
