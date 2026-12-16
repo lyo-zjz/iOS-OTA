@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.18.0 · 2026-12-16
+Revision 2.18.1 · 2026-12-16
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -130,6 +130,19 @@ view leaves the receipt intact. Request `read` for a fresh view on a quiet,
 unchanged or still-moving page. A stale screen rejects input and can return
 the latest view in `error.data`. Inspect it before making a new decision.
 Never resend uncertain input. No action list, automatic tap or retry runs.
+
+In 2.18.1 the next live notification wakes a visual expectation immediately.
+After a swipe without a confirmed expectation, the client requires the
+settled revision to survive one more 250 ms recognition interval. A newer
+revision replaces a transient drag or scroll state within the same 1.5 s
+budget. Taps and verified expectations have no added hold. Check the
+result before acting even when the picture looks stable.
+
+For a released action, `response_ms` measures elapsed time on the Mac
+from dispatch through verification and view preparation. It includes the
+gesture duration. It excludes JSON encoding, output transport and the
+agent's decision time. Compare it with the time between deliberate actions
+to locate delays outside the controller.
 
 ## Live observation
 

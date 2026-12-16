@@ -13,7 +13,7 @@ In one physical-device demo an agent installed Instagram from the App Store over
 [Control](docs/control.md) runs on your Mac. Receive [live screen changes](docs/control.md#live-observation)
 while controlling the phone over a single agent connection. Interact with a [live browser
 view](docs/control.md#local-browser), inspect accessible controls without
-video, or use Vision for on-demand reads. Control 2.18.0 can return the
+video, or use Vision for on-demand reads. Control 2.18.1 can return the
 [next screen with an action](docs/control.md#feedback-for-agents) as compact
 text or a scaled image. It reports wireless
 receiver and decoder measurements alongside OCR in the live session.
@@ -154,4 +154,4 @@ iOS 27 可以使用 [Swipe](docs/remote-capture.md#swipe) 在当前配对隧道�
 在每次操作后接收最新稳定画面的文字和坐标。判断图标、开关或选中状态时可选
 `--live --feedback image`。每次只执行当前选择的动作。收到新画面后核对结果，再决定下一步。
 
-<!-- Documentation revision: 1.11.0 -->
+<!-- Documentation revision: 1.11.1 -->

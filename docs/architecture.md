@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.14.0`
+Document revision: `2.14.1`
 
 Revised: `2026-12-16`
 
@@ -44,6 +44,14 @@ the phone is already on cellular, a verified client can be installed
 atomically while the existing daemon owns its warm session. Report both
 versions. Defer daemon replacement until an ordinary service start or the
 separate activation procedure with a verified listener and a second Mac.
+
+Control 2.18.1 uses the same notifications to wake an outstanding visual
+expectation in feedback mode. Keep the normal poll as a ceiling for quiet
+screens. On an unverified swipe, require the settled revision to remain
+current for one recognition interval before sampling it again. A motion
+invalidation retires the candidate. Never pin a pixel buffer while waiting.
+Keep the original deadline and dispatch count. Report elapsed request
+time separately from the frame timestamp and decision time.
 
 Control 2.17.0 keeps one copy of the latest periodic video receiver report
 from the current display generation. Reading statistics requires no extra
