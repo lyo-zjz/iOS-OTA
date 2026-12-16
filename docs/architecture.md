@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.16.0`
+Document revision: `2.16.1`
 
 Revised: `2026-12-16`
 
@@ -34,7 +34,10 @@ Ordinary taps, drags and other input retain the strict revision check.
 
 Use the existing digitizer channel. During one spelling, a coalesced
 frame signal lets the client check the latest decoded luma grid after
-each release. Pause redundant recognition of intermediate letters.
+each release. Sample the editor and prediction strip at a higher
+horizontal resolution to separate narrow letters from a blinking caret.
+Keep these samples local to one spelling and discard them on return.
+Pause redundant recognition of intermediate letters.
 Require an edit directly above the keys and preserve the heading, focus,
 key geometry and session. A caret blink, key highlight or sender report
 alone cannot advance input. Resume recognition for a word boundary or

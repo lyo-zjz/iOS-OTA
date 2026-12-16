@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.20.0 · 2026-12-16
+Revision 2.20.1 · 2026-12-16
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -177,7 +177,12 @@ and a unique, confident visible label above the keyboard as `anchor`.
 
 For a single spelling use lowercase letters from a visible QWERTY layout.
 Without a candidate the phone keeps its current composition. For Chinese
-use full Pinyin and the exact desired `candidate`. To enter several words,
+use Pinyin and the exact desired `candidate`. Full spellings reduce
+ambiguity. If the keyboard offers a known phrase for initials, a shorter
+spelling such as `csxx` with `candidate` set to `测试消息` can save
+touches. Availability depends on the active keyboard and its dictionary.
+A missing candidate leaves the current spelling in place. Do not append
+a replacement spelling to an unresolved composition. To enter several words,
 separate both the spellings and their corresponding candidates with one
 ASCII space. The separators do not enter the draft. Limit the complete
 `value` to 48 bytes and `candidate` to 96 bytes, including separators.
