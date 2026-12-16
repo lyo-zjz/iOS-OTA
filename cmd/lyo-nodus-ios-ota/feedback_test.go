@@ -20,7 +20,8 @@ func TestFeedbackOptions(t *testing.T) {
 			t.Fatal(opts, err)
 		}
 	}
-	for _, flags := range [][]string{{"--feedback", "text"}, {"--native", "--feedback", "image"}, {"--live", "--feedback", "loop"}} {
+	for _, flags := range [][]string{{"--feedback", "text"}, {"--native", "--feedback", "image"}, {"--live", "--feedback", "loop"},
+		{"--live", "--feedback", "image", "--keyboard"}, {"--live", "--feedback", "text", "--clipboard"}} {
 		if _, err := parseControl(append(flags, "--profile", "test")); err == nil {
 			t.Fatal(flags)
 		}
@@ -104,12 +105,10 @@ func TestFeedbackWaitsForFreshPixels(t *testing.T) {
 		{"swipe", `{"revision":3,"from":[0.5,0.8],"to":[0.5,0.2],"duration_ms":240}`},
 		{"button", `{"name":"home"}`},
 		{"launch", `{"bundle_identifier":"dev.lyo.control-fixture"}`},
-		{"key", `{"name":"a"}`},
-		{"type", `{"value":"hello"}`},
 	} {
 		t.Run(method.name, func(t *testing.T) {
 			c, initial := fixtureLive(t)
-			c.feedback, c.clipboard, c.keyboard = "text", true, true
+			c.feedback = "text"
 			c.live.settled.Store(initial.Revision)
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 			defer cancel()

@@ -329,6 +329,9 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 		}
 		return map[string]any{"frame": f, "image_bytes": n}, nil
 	case "key", "button", "type", "clipboard.read", "clipboard.write":
+		if c.feedback != "" && (r.Method == "key" || r.Method == "type") {
+			return c.phoneInput(ctx, r)
+		}
 		if c.live != nil && !c.keyboard && (r.Method == "key" || r.Method == "type") {
 			return nil, errors.New("keyboard_disabled")
 		}
@@ -373,6 +376,7 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 
 type actionResult struct {
 	releasedAt time.Time
+	Taps       int                    `json:"taps,omitempty"`
 	ResponseMS *int64                 `json:"response_ms,omitempty"`
 	View       *feedbackView          `json:"view,omitempty"`
 	Restored   *bool                  `json:"clipboard_restored,omitempty"`

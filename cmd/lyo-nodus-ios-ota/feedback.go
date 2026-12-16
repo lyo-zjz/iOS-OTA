@@ -44,6 +44,9 @@ func (c *controller) settledView(ctx context.Context, before uint64, after time.
 				view := s.feedbackView(c.feedback)
 				s.release()
 				if c.live.stable.Load() == known && ctx.Err() == nil {
+					if view != nil {
+						c.presented = &s.screen
+					}
 					return view
 				}
 			}

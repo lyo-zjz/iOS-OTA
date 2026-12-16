@@ -56,6 +56,9 @@ func parseControl(args []string) (controlOptions, error) {
 	if o.feedback != "" && (!o.live || (o.feedback != "text" && o.feedback != "image")) {
 		return o, errors.New("use --feedback text or --feedback image with --live")
 	}
+	if o.feedback != "" && (o.keyboard || o.clipboard) {
+		return o, errors.New("live feedback uses the iPhone keyboard without --keyboard or --clipboard")
+	}
 	modes := 0
 	for _, m := range []bool{o.check, o.watch, o.read, o.tree, o.native, o.web, o.vnc, o.live} {
 		if m {
@@ -154,6 +157,7 @@ func control(args []string) error {
 type controller struct {
 	live       *liveFeed
 	feedback   string
+	presented  *observation
 	keyboard   bool
 	audio      *systemAudio
 	clipboard  bool

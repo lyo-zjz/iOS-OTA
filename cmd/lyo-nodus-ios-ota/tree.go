@@ -147,9 +147,19 @@ func (c *controller) launch(ctx context.Context, raw []byte) (any, error) {
 	}
 	action := linkcore.VideoAction{Action: "launch", BundleIdentifier: p.Bundle}
 	timeout, err := p.duration()
+	visual := p.Expect != nil && !p.Expect.native()
 	if err != nil || !action.ValidInput(false) || p.Expect == nil && p.Timeout != 0 ||
-		p.Expect != nil && (!p.Expect.valid() || !p.Expect.native()) {
+		p.Expect != nil && (!p.Expect.valid() || visual && c.feedback == "") {
 		return nil, errParams
+	}
+	if visual {
+		before, err := c.live.read(time.Time{})
+		if err != nil {
+			return nil, err
+		}
+		if len(before.find(*p.Expect)) != 0 {
+			return nil, errors.New("already_visible")
+		}
 	}
 	reply, err := c.exchange(ctx, action)
 	result := actionResult{Outcome: "unknown", Reason: "receipt_unavailable"}
@@ -163,6 +173,9 @@ func (c *controller) launch(ctx context.Context, raw []byte) (any, error) {
 		return result, nil
 	}
 	result.Sent = new(true)
+	if visual {
+		return c.verify(ctx, result, p.Expect, timeout, reply.Input.At), nil
+	}
 	result.releasedAt = reply.Input.At
 	if p.Expect == nil {
 		result.Outcome = "sent"
