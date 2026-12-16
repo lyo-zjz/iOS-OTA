@@ -38,7 +38,7 @@ func (c *controller) startLive(ctx context.Context, readOnly bool, worker *visio
 		display: &c.display, generation: c.generation, worker: worker, readOnly: readOnly,
 		updates: make(chan screenUpdate, 1), stopped: make(chan struct{}),
 	}
-	c.live.initialCPU, _ = c.live.usage()
+	c.live.initialCPU, _, _ = c.live.usage()
 	go c.live.run(ctx)
 }
 
@@ -62,22 +62,27 @@ func (l *liveFeed) stats() map[string]any {
 	}
 	if l.worker != nil {
 		stats["worker_restarts"] = l.worker.restarts.Load()
+		stats["live_model"] = liveModel
+		stats["live_compute_units"] = l.worker.computeUnits()
 	}
-	if cpu, rss := l.usage(); rss > 0 {
+	if cpu, client, worker := l.usage(); client > 0 {
 		stats["cpu_us"] = cpu.Microseconds()
 		stats["stream_cpu_us"] = (cpu - l.initialCPU).Microseconds()
-		stats["peak_rss_bytes"] = rss
+		stats["client_peak_rss_bytes"] = client
+		stats["worker_peak_rss_bytes"] = worker
+		stats["peak_rss_bytes"] = client + worker
 	}
 	return stats
 }
 
-func (l *liveFeed) usage() (time.Duration, int64) {
-	cpu, peak := processUsage()
+func (l *liveFeed) usage() (time.Duration, int64, int64) {
+	cpu, client := processUsage()
+	var worker int64
 	if l.worker != nil {
 		cpu += time.Duration(l.worker.cpu.Load())
-		peak += l.worker.peak.Load()
+		worker = l.worker.peak.Load()
 	}
-	return cpu, peak
+	return cpu, client, worker
 }
 
 func processUsage() (time.Duration, int64) {
@@ -226,7 +231,7 @@ func (p *liveLoop) sample(now time.Time) {
 		if p.readOnly || p.shift == 0 || now.Sub(p.started) < visionInterval {
 			return
 		}
-		cpu, _ = p.usage()
+		cpu, _, _ = p.usage()
 		band, recheck = p.check.region(target, p.travel)
 		if !recheck && !p.budget.available(now, cpu) {
 			return

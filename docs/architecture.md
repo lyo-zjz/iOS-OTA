@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.11.1`
+Document revision: `2.12.0`
 
 Revised: `2026-12-15`
 
@@ -23,18 +23,21 @@ band per request. Pass no profile, pairing, control socket or input commands
 to the child. Never expose an OCR service. Prepare both resolutions with a
 synthetic bilingual image before requesting the display lease.
 
-Control 2.15.0 replaces the live Vision requests with PP-OCRv5 Mobile
-to avoid repeated model allocation failures on macOS 27. Load one detector
-and one recognizer per worker using Core ML. From 2.15.1 choose the
-compute units from the available devices at worker startup. Use scoped
-tensor access and honor the actual row and element strides. Report the
-failed check stage without including image data or recognition results.
-Resize the
-luminance band into the detector's 960-square input. Group connected
-probability regions, expand each text line, recognize its 48-by-320 crop
-and collapse repeated CTC symbols. Translate line bounds back to the
-original screen. Use the same live models for motion and rest. Report
-the available languages separately
+Control 2.16.0 loads one PP-OCRv6 Small detector and recognizer per live
+worker. Select CPU and Neural Engine when available, or CPU on a host
+without an exposed Neural Engine. Report the requested policy and model
+identity. Use scoped tensor access and honor the actual strides. Report
+failed check stages without including image data or recognition results.
+Allow for cold model compilation during preparation before the lease.
+
+Fit each luminance band into a 1280-by-640 or 640-by-1280 detector input
+according to orientation. Group connected probability regions, expand
+each text line and recognize a 48-by-320 crop. The recognizer produces
+40 steps of 120 features. Use Accelerate on the CPU to apply the packaged
+classification weights, decode 18,710 classes with greedy CTC and compute
+confidence from the probabilities of emitted symbols. Translate line
+bounds back to the original screen. Use the same live models for motion
+and rest. Report the available languages separately
 from on-demand recognition. The passive watch uses that on-demand
 language set for full reads when movement settles. Hold the
 newest pixel buffer under a short lock. Compare reduced luminance outside
@@ -399,11 +402,11 @@ The component name is also the runtime identity:
 - per-user LaunchAgent and plist basename: `lyo-nodus-ios-ota`;
 - default runtime root: `~/Library/Application Support/Lyo Nodus iOS OTA/`;
 - explicit runtime-root override: `LYO_NODUS_IOS_OTA_RUNTIME_ROOT`;
-- local live recognition assets: `control/pp-ocrv5-mobile/` inside the runtime root;
+- local live recognition assets: `control/pp-ocrv6-small/` inside the runtime root;
 - installed executable: `~/.local/bin/lyo-nodus-ios-ota`.
 
-The build verifies pinned downloads of the two [Core ML model packages](https://github.com/gsdali/coreml-paddleocr/tree/2a574c0a2397b9e7b3e7427083f91096d22c0f43)
-and the matching PaddleOCR dictionary. Compile the packages locally using
+The build verifies the [pinned format 2 model pack](https://huggingface.co/MoraxCheng/ohmyshot-ppocrv6-small-coreml/tree/787b19abc12b19a2b3faa3258777a330036ef222)
+including the matching character table and projection weights. Compile the packages locally using
 `coremlcompiler` and publish the complete resource directory together.
 Keep the upstream license and notice with the models. The worker receives
 the resource location independently of the phone profile.

@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.15.1 · 2026-12-15
+Revision 2.16.0 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -157,24 +157,32 @@ contact. Use `stats` for decoder and recognition counters without screen text.
 The result includes the client's cumulative user and system CPU time in
 `cpu_us` and CPU time since stream startup in `stream_cpu_us`. Both
 include the recognition worker through its latest response or exit.
-`peak_rss_bytes` adds the client's peak resident memory and the highest
-worker peak, a conservative estimate that can double-count shared pages.
+`client_peak_rss_bytes` and `worker_peak_rss_bytes` report the client and
+recognition worker separately. Their sum, `peak_rss_bytes`, includes the
+loaded models. The peaks can occur at different times and shared pages can
+be counted twice. macOS physical memory footprint is a separate measurement.
 `hardware_decode` reports the actual VideoToolbox selection (`null` when
 unavailable). `worker_restarts` counts worker restart attempts. These counters
 exclude the phone, the bridge and independent system processes.
 Send `stop` to end the operation. The client chooses every action.
 
-Control 2.15.0 uses [PP-OCRv5 Mobile](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec)
-for live recognition. Core ML runs the detector and text reader locally.
-Control selects CPU and GPU when Core ML reports a GPU, or CPU on a host
-without one. `control --prepare` checks the live models and reports
-Simplified Chinese, Traditional Chinese, English and Japanese. Accented Latin
-letters can be misread. The on-demand reader and read-only watch use Apple
+Control 2.16.0 uses [PP-OCRv6 Small](https://www.paddleocr.ai/latest/en/version3.x/algorithm/PP-OCRv6/PP-OCRv6.html)
+for local live recognition. `control --prepare`, `control --check` and live
+`stats` report `live_model` and `live_compute_units`. Control requests
+`cpuAndNeuralEngine` when Core ML exposes an Apple Neural Engine and
+`cpuOnly` on hosts without one. Core ML schedules individual operations.
+The final text classification runs on the CPU.
+
+`live_languages` in the two checks lists the model's advertised coverage
+for Simplified Chinese, Traditional Chinese, English, Japanese and 46
+Latin-script languages. The startup check tests Chinese and English at
+two resolutions. Characters can still be misread, especially on cropped
+or very long labels. The on-demand reader and read-only watch use Apple
 Vision with automatic language detection. A `vision` source identifies
 visual evidence in the protocol regardless of the recognition engine.
 
 The build downloads the pinned model resources once and compiles them under
-`control/pp-ocrv5-mobile` in the [runtime root](architecture.md).
+`control/pp-ocrv6-small` in the [runtime root](architecture.md).
 Keep that directory with the installation. No model download occurs when
 starting a session. An incomplete model installation fails the local check
 before the client requests phone access. A failed check identifies the
@@ -215,8 +223,10 @@ keyboard stays a touch. Clipboard access still requires `--clipboard`.
 The normal `./scripts/test.sh` run includes the offline model check.
 Build with `./scripts/build.sh`, then run the following in a shell from
 the checkout on an Apple silicon Mac. The optional integration test uses
-Control Fixture to generate a synthetic portrait list with Chinese and
-English labels, a row edit and a scroll. The 30 FPS scene includes three
+Control Fixture to generate a synthetic portrait list with Chinese,
+English, Japanese and accented Latin labels, a row edit and a scroll.
+It checks the reported model, compute policy and separate memory peaks.
+The 30 FPS scene includes three
 seconds of movement and the 60 FPS scene includes twelve. It streams HEVC
 into the built CLI through a private test socket. It checks English and
 Chinese labels visible only during the long scroll, measures discovery

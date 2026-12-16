@@ -14,6 +14,28 @@ import (
 	"github.com/zjz-connect/ios-ota/internal/linkcore"
 )
 
+func TestLiveModel(t *testing.T) {
+	langs := recognitionLanguages(true)
+	seen := make(map[string]bool)
+	for _, lang := range langs {
+		if lang == "" || seen[lang] {
+			t.Fatalf("invalid live language %q", lang)
+		}
+		seen[lang] = true
+	}
+	if len(seen) != 50 || !seen["zh-Hans"] || !seen["zh-Hant"] || !seen["ja-JP"] || !seen["en-US"] || !seen["de"] || !seen["fr"] {
+		t.Fatalf("unexpected language coverage: %v", langs)
+	}
+	v := &visionWorker{}
+	if v.computeUnits() != "cpuOnly" {
+		t.Fatal("unexpected compute policy without a Neural Engine")
+	}
+	v.neuralEngine.Store(true)
+	if v.computeUnits() != "cpuAndNeuralEngine" {
+		t.Fatal("Neural Engine not enabled")
+	}
+}
+
 func TestLiveOptions(t *testing.T) {
 	opts, e := parseControl([]string{"--profile", "fixture", "--live"})
 	if e != nil || !opts.live || opts.native || opts.audio || opts.keyboard || opts.clipboard {

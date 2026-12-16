@@ -273,6 +273,7 @@ func replayLive(t *testing.T, dir string, fps, travel int, clip []byte) {
 	}
 	fmt.Fprintln(in, `{"jsonrpc":"2.0","method":"stats","id":1}`)
 	fmt.Fprintln(in, `{"jsonrpc":"2.0","method":"read","id":2}`)
+	expectedLabels := []string{"Updated", "Original", "Notebook", "实时识别", "Control", "Details", "Résumé", "アカウント"}
 	saw := map[string]bool{}
 	var initialCPU float64
 	var streamCPU float64
@@ -346,7 +347,7 @@ func replayLive(t *testing.T, dir string, fps, travel int, clip []byte) {
 				if name == "Harbor" || name == "日历" {
 					t.Error("transient row accepted at rest")
 				}
-				if name == "Updated" || name == "Original" || name == "Notebook" || name == "实时识别" || name == "Control" || name == "Details" {
+				if slices.Contains(expectedLabels, name) {
 					saw[name] = true
 					names = append(names, name)
 					if name == "Updated" && (item.Bounds[1] < .36 || item.Bounds[1] > .46) {
@@ -366,10 +367,20 @@ func replayLive(t *testing.T, dir string, fps, travel int, clip []byte) {
 				Full, Regional, Failed, Decoded int
 				CPU                             float64 `json:"stream_cpu_us"`
 				Peak                            int64   `json:"peak_rss_bytes"`
+				ClientPeak                      int64   `json:"client_peak_rss_bytes"`
+				WorkerPeak                      int64   `json:"worker_peak_rss_bytes"`
+				Model                           string  `json:"live_model"`
+				Units                           string  `json:"live_compute_units"`
 				Restarts                        uint64  `json:"worker_restarts"`
 			}
 			if json.Unmarshal(event.Result, &stats) != nil || stats.Regional < 1 || stats.Full < 2 || stats.Failed > 0 || stats.Restarts != 0 || stats.Decoded < frames-2 || stats.Full+stats.Regional > 4*travel+8 {
 				t.Error("unexpected observation budget or decoder stats")
+			}
+			if stats.Model != liveModel || (stats.Units != "cpuAndNeuralEngine" && stats.Units != "cpuOnly") {
+				t.Errorf("unexpected live model %q with compute units %q", stats.Model, stats.Units)
+			}
+			if stats.ClientPeak <= 0 || stats.WorkerPeak <= 0 || stats.Peak != stats.ClientPeak+stats.WorkerPeak {
+				t.Error("incorrect client and worker peak memory accounting")
 			}
 			reported = true
 			streamCPU = stats.CPU
@@ -429,9 +440,6 @@ func replayLive(t *testing.T, dir string, fps, travel int, clip []byte) {
 		t.Fatal(err, diagnostics.String())
 	}
 	elapsed := time.Since(start)
-	if peak <= cli.ProcessState.SysUsage().(*syscall.Rusage).Maxrss {
-		t.Error("missing worker memory")
-	}
 	t.Logf("stream %.1f%% of one core, combined peak RSS %.1f MiB, elapsed %v", streamCPU/float64(elapsed.Microseconds())*100, float64(peak)/(1<<20), elapsed)
 	t.Logf("partial observations %d, transient labels %v/%v, sent %v, stopped %v", partial, scrolling, chinese, sent, stopped)
 	t.Logf("motion estimates %d, worst error %.2f%% of height", predictions, worst*100)
@@ -451,7 +459,7 @@ func replayLive(t *testing.T, dir string, fps, travel int, clip []byte) {
 	if predictions < 2 || worst > .02 {
 		t.Error("lost or inaccurate track")
 	}
-	if !moving || !final || !reported || len(saw) != 6 || !sent || !stopped || partial == 0 || travel >= 12 && (!scrolling || !chinese) {
+	if !moving || !final || !reported || len(saw) != len(expectedLabels) || !sent || !stopped || partial == 0 || travel >= 12 && (!scrolling || !chinese) {
 		t.Fatalf("scroll=%v current=%v stats=%v labels=%v", moving, final, reported, saw)
 	}
 }

@@ -20,16 +20,18 @@ import (
 // One process owns the live session's model state and scratch space.
 // It never opens a profile or a display.
 const visionWorkerFlag = "--vision-worker"
+const liveModel = "PP-OCRv6 Small"
 
 type recognitionStage string
 
 func (s recognitionStage) Error() string { return string(s) }
 
 type visionReply struct {
-	Items  []element
-	CPU    time.Duration
-	Peak   int64
-	Failed recognitionStage `json:",omitempty"`
+	Items        []element
+	NeuralEngine bool
+	CPU          time.Duration
+	Peak         int64
+	Failed       recognitionStage `json:",omitempty"`
 }
 
 func validPlane(w, h int) bool {
@@ -65,23 +67,31 @@ func serveVision(in io.Reader, out io.Writer) error {
 			return enc.Encode(visionReply{Failed: liveModelStage()})
 		}
 		cpu, peak := processUsage()
-		if err := enc.Encode(visionReply{Items: o.Items, CPU: cpu, Peak: peak}); err != nil {
+		if err := enc.Encode(visionReply{Items: o.Items, CPU: cpu, Peak: peak, NeuralEngine: liveNeuralEngine()}); err != nil {
 			return err
 		}
 	}
 }
 
 type visionWorker struct {
-	ctx       context.Context
-	path      string
-	mu        sync.Mutex // serialize shutdown with the single in-flight read
-	cmd       *exec.Cmd
-	input     io.WriteCloser
-	replies   *json.Decoder
-	plane     []byte
-	spent     time.Duration
-	cpu, peak atomic.Int64
-	restarts  atomic.Uint64
+	ctx          context.Context
+	path         string
+	mu           sync.Mutex // serialize shutdown with the single in-flight read
+	cmd          *exec.Cmd
+	input        io.WriteCloser
+	replies      *json.Decoder
+	plane        []byte
+	spent        time.Duration
+	cpu, peak    atomic.Int64
+	restarts     atomic.Uint64
+	neuralEngine atomic.Bool
+}
+
+func (v *visionWorker) computeUnits() string {
+	if v.neuralEngine.Load() {
+		return "cpuAndNeuralEngine"
+	}
+	return "cpuOnly"
 }
 
 func (v *visionWorker) start() error {
@@ -98,7 +108,7 @@ func (v *visionWorker) start() error {
 		root = filepath.Join(home, "Library", "Application Support", linkcore.ServiceName)
 	}
 	cmd := exec.CommandContext(v.ctx, path, "control", visionWorkerFlag)
-	cmd.Dir = filepath.Join(root, "control", "pp-ocrv5-mobile")
+	cmd.Dir = filepath.Join(root, "control", "pp-ocrv6-small")
 	cmd.Env = []string{"HOME=" + os.Getenv("HOME"), "TMPDIR=" + os.TempDir()}
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -211,6 +221,7 @@ func (v *visionWorker) exchange(s *imageSample, b textBand, preview bool, timeou
 		return recognitionStage("worker_response")
 	}
 	v.record(r.CPU, r.Peak)
+	v.neuralEngine.Store(r.NeuralEngine)
 	// Restore full portrait coordinates using the actual rounded crop.
 	for i := range r.Items {
 		box := &r.Items[i].Bounds

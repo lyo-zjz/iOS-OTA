@@ -79,7 +79,14 @@ func (o *observation) scan(pixels unsafe.Pointer, input []byte, lumaWidth int) e
 
 func recognitionLanguages(live bool) []string {
 	if live {
-		return []string{"zh-Hans", "zh-Hant", "en-US", "ja-JP"}
+		// Upstream PP-OCRv6 repertoire, expressed as BCP 47 tags.
+		return []string{
+			"zh-Hans", "zh-Hant", "en-US", "ja-JP", "af", "az-Latn", "bs-Latn", "ca", "cs", "cy",
+			"da", "de", "es", "et", "eu", "fi", "fr", "ga", "gl", "hr",
+			"hu", "id", "is", "it", "ku-Latn", "la", "lb", "lt", "lv", "mi",
+			"ms", "mt", "nl", "no", "oc", "pl", "pt", "qu", "rm", "ro",
+			"sr-Latn", "sk", "sl", "sq", "sv", "sw", "tl", "tr", "uz-Latn", "vi",
+		}
 	}
 	names := C.control_languages()
 	defer C.free(unsafe.Pointer(names))
@@ -93,6 +100,8 @@ func liveModelStage() recognitionStage {
 	return recognitionStage(C.GoString(C.control_model_stage()))
 }
 
+func liveNeuralEngine() bool { return C.control_live_neural_engine() != 0 }
+
 func (v *visionWorker) check() error {
 	image := imageSample{pixels: C.control_test_image(), screen: observation{Width: C.ControlTestWidth, Height: C.ControlTestHeight}}
 	if image.pixels == nil {
@@ -104,7 +113,8 @@ func (v *visionWorker) check() error {
 		if band != fullScreen {
 			mode = "preview"
 		}
-		if err := v.exchange(&image, band, band != fullScreen, 15*time.Second); err != nil {
+		// Cold Core ML compilation is outside the live display lease.
+		if err := v.exchange(&image, band, band != fullScreen, 45*time.Second); err != nil {
 			return recognitionStage(mode + "_" + err.Error())
 		}
 		var text strings.Builder

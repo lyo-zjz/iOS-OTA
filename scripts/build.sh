@@ -57,32 +57,26 @@ trap cleanup EXIT INT TERM
 # Assemble both Core ML models and their CTC alphabet before exposing them
 # to Control. Only the build downloads data. The worker is fully offline.
 control_root="${runtime_root}/control"
-model_root="${control_root}/pp-ocrv5-mobile"
+model_root="${control_root}/pp-ocrv6-small"
 if [[ ! -d "${model_root}" ]]; then
   xcrun --find coremlcompiler >/dev/null || fail "Xcode coremlcompiler is required"
-  model_commit="2a574c0a2397b9e7b3e7427083f91096d22c0f43"
-  model_sha256="d1e721676daa79019bc47b4d760a5ddcaa6e1ec76fdd8721c2385a8ec451469d"
-  alphabet_commit="5cf92330404ea5860077b488557bdce2268e980e"
-  alphabet_sha256="d1979e9f794c464c0d2e0b70a7fe14dd978e9dc644c0e71f14158cdf8342af1b"
-  models="${staging_root}/pp-ocrv5-mobile"
-  archive="${staging_root}/pp-ocrv5-mobile.tar.gz"
+  pack="https://huggingface.co/MoraxCheng/ohmyshot-ppocrv6-small-coreml/resolve/787b19abc12b19a2b3faa3258777a330036ef222"
+  manifest="${module_directory}/config/pp-ocrv6-small.sha256"
+  models="${staging_root}/pp-ocrv6-small"
   mkdir -p "${control_root}" "${models}"
-  curl --fail --location --silent --show-error --retry 3 \
-    "https://codeload.github.com/gsdali/coreml-paddleocr/tar.gz/${model_commit}" \
-    --output "${archive}"
-  [[ "$(shasum -a 256 "${archive}" | awk '{print $1}')" == "${model_sha256}" ]] \
-    || fail "unexpected PP-OCRv5 Mobile package"
-  curl --fail --location --silent --show-error --retry 3 \
-    "https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/${alphabet_commit}/ppocr/utils/dict/ppocrv5_dict.txt" \
-    --output "${models}/dict.txt"
-  [[ "$(shasum -a 256 "${models}/dict.txt" | awk '{print $1}')" == "${alphabet_sha256}" ]] \
-    || fail "unexpected PP-OCRv5 Mobile alphabet"
-  upstream="coreml-paddleocr-${model_commit}"
-  tar -xzf "${archive}" -C "${staging_root}" "${upstream}/artefacts" "${upstream}/LICENSE" "${upstream}/NOTICE"
-  for name in pp_ocrv5_det_960 pp_ocrv5_rec_48x320; do
-    xcrun coremlcompiler compile "${staging_root}/${upstream}/artefacts/${name}.mlpackage" "${models}" >/dev/null
-  done
-  cp "${staging_root}/${upstream}/"{LICENSE,NOTICE} "${models}/"
+  (
+    cd "${staging_root}"
+    while read -r digest file; do
+      curl --fail --location --silent --show-error --retry 3 --create-dirs \
+        "${pack}/${file}" --output "${file}"
+      [[ "$(shasum -a 256 "${file}" | awk '{print $1}')" == "${digest}" ]] \
+        || fail "unexpected PP-OCRv6 Small asset: ${file}"
+    done < "${manifest}"
+    for name in det rec; do
+      xcrun coremlcompiler compile "${name}.mlpackage" "${models}" >/dev/null
+    done
+    mv characters.txt head.bin LICENSE.txt "${models}/"
+  )
   if [[ ! -d "${model_root}" ]]; then
     mv "${models}" "${model_root}"
   fi

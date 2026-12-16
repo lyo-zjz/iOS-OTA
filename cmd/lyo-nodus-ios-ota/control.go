@@ -102,7 +102,10 @@ func control(args []string) error {
 		elapsed = time.Since(start).Milliseconds()
 	}
 	if o.prepare {
-		emit(map[string]any{"ok": true, "recognition_check_ms": elapsed, "live_languages": recognitionLanguages(true)})
+		emit(map[string]any{
+			"ok": true, "recognition_check_ms": elapsed, "live_languages": recognitionLanguages(true),
+			"live_model": liveModel, "live_compute_units": worker.computeUnits(),
+		})
 		return nil
 	}
 	if o.tree {
@@ -117,10 +120,12 @@ func control(args []string) error {
 			if r.OK {
 				emit(struct {
 					linkcore.Response
-					Languages     []string `json:"languages"`
-					LiveLanguages []string `json:"live_languages"`
-					RecognitionMS int64    `json:"recognition_check_ms"`
-				}{r, recognitionLanguages(false), recognitionLanguages(true), elapsed})
+					Languages        []string `json:"languages"`
+					LiveLanguages    []string `json:"live_languages"`
+					LiveModel        string   `json:"live_model"`
+					LiveComputeUnits string   `json:"live_compute_units"`
+					RecognitionMS    int64    `json:"recognition_check_ms"`
+				}{r, recognitionLanguages(false), recognitionLanguages(true), liveModel, worker.computeUnits(), elapsed})
 			}
 		})
 	}

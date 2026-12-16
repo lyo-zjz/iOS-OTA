@@ -33,17 +33,16 @@ Copyright 2026 Anchor Browser
 
 This product includes software developed at Anchor Browser.
 
-## PP-OCRv5 Mobile
+## PP-OCRv6 Small
 
-Control 2.15.0 downloads the [Core ML conversion](https://github.com/gsdali/coreml-paddleocr/tree/2a574c0a2397b9e7b3e7427083f91096d22c0f43)
-of the PaddleOCR mobile detection and recognition models and the
-[PaddleOCR character dictionary](https://github.com/PaddlePaddle/PaddleOCR/blob/5cf92330404ea5860077b488557bdce2268e980e/ppocr/utils/dict/ppocrv5_dict.txt).
-The build compiles the converted models with Apple's Core ML compiler.
-The [Apache License 2.0](#apache-license-20) applies to these resources.
+Control 2.16.0 uses the [OhMyShot format 2 Core ML conversion](https://huggingface.co/MoraxCheng/ohmyshot-ppocrv6-small-coreml/tree/787b19abc12b19a2b3faa3258777a330036ef222)
+of PaddlePaddle's [text detector](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_safetensors/tree/eae2ee920a39fb3087637d3dbb58df1896ec1f24)
+and [text recognizer](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_safetensors/tree/fe049fb103f57443fe8840c54ed06b702f3c1de5).
+The build compiles the two model packages with Apple's Core ML compiler
+and installs the corresponding projection weights, character table and
+[upstream license and conversion notice](https://huggingface.co/MoraxCheng/ohmyshot-ppocrv6-small-coreml/blob/787b19abc12b19a2b3faa3258777a330036ef222/LICENSE.txt).
 
-PaddleOCR
-Copyright 2020-present PaddlePaddle Authors
-Licensed under the Apache License, Version 2.0
+Copyright (c) 2016 PaddlePaddle Authors. Licensed under the [Apache License 2.0](#apache-license-20).
 
 ## MIT License
 

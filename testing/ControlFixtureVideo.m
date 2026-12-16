@@ -51,6 +51,10 @@ static void draw(CGContextRef ctx, double seconds, int travel) {
         CGContextSetGrayFillColor(ctx, 0.83, 1);
         CGContextFillRect(ctx, CGRectMake(214, height - y - 65, width - 214, 2));
         NSString *name = [NSString stringWithFormat:@"Project %d", 100 + i];
+        if (i == 1)
+            name = @"Résumé";
+        if (i == 2)
+            name = @"アカウント";
         if (i == 4)
             name = seconds < 3 ? @"Original" : @"Updated";
         if (i == 28)
