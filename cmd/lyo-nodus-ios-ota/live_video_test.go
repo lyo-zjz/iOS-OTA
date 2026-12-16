@@ -21,6 +21,59 @@ import (
 	"github.com/zjz-connect/ios-ota/internal/linkcore"
 )
 
+// Exercise the built worker directly with synthetic pixels. Blank rows
+// must clear both the detector padding and the previously decoded lines.
+func TestLiveWorkerFrames(t *testing.T) {
+	if os.Getenv("LYO_NODUS_IOS_OTA_TEST_MODEL") != "1" {
+		t.Skip("run scripts/test.sh with compiled models")
+	}
+	image := controlTestImage()
+	if image.pixels == nil {
+		t.Fatal("sample creation failed")
+	}
+	defer image.release()
+	w, h := image.screen.Width, image.screen.Height
+	pixels := make([]byte, w*h)
+	if !image.luma(pixels, w, h) {
+		t.Fatal("sample conversion failed")
+	}
+	var in bytes.Buffer
+	for _, plane := range [][]byte{pixels, bytes.Repeat([]byte{235}, w*h/4), pixels} {
+		if err := binary.Write(&in, binary.BigEndian, [2]uint32{uint32(w), uint32(len(plane) / w)}); err != nil {
+			t.Fatal(err)
+		}
+		in.Write(plane)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	v := &visionWorker{ctx: ctx, path: "../../.build/lyo-nodus-ios-ota"}
+	cmd, err := v.command()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Stdin = &in
+	var diagnostics bytes.Buffer
+	cmd.Stderr = &diagnostics
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("%v: %s", err, diagnostics.String())
+	}
+	dec := json.NewDecoder(bytes.NewReader(out))
+	for i, want := range []string{"screencontrol实时识别", "", "screencontrol实时识别"} {
+		var r visionReply
+		if err := dec.Decode(&r); err != nil {
+			t.Fatalf("frame %d: %v, worker output %q", i, err, out)
+		}
+		var text strings.Builder
+		for _, item := range r.Items {
+			text.WriteString(strings.Join(strings.Fields(item.Text), ""))
+		}
+		if r.Failed != "" || r.Items == nil || strings.ToLower(text.String()) != want {
+			t.Fatalf("frame %d: %q, stage %q", i, text.String(), r.Failed)
+		}
+	}
+}
+
 // This exercises the shipped binary, including its stdin/stdout protocol.
 // The test creates its own socket and synthetic pictures. It has no route to
 // the installed daemon, user profiles, phone or clipboard.

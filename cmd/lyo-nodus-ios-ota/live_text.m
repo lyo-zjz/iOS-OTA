@@ -7,7 +7,7 @@
 // Only the private Control worker calls this file, serially. Both models,
 // their inputs and the bounded work buffers live for that worker's lifetime.
 enum {
-    longSide = 1280, shortSide = 640, maxPixels = longSide * shortSide,
+    mapWidth = 640, mapHeight = 1280, maxPixels = mapWidth * mapHeight,
     lineWidth = 320, lineHeight = 48, steps = 40, features = 120, classes = 18710
 };
 
@@ -18,7 +18,7 @@ typedef struct {
     int width, height;
 } Network;
 
-static Network portrait, landscape, reader;
+static Network detector, reader;
 static NSArray<NSString *> *alphabet;
 static uint8_t scaled[maxPixels], foreground[maxPixels];
 static int component[maxPixels];
@@ -55,12 +55,12 @@ static BOOL loadNetworks(void) {
             break;
         }
     }
-    // The full portrait image and the wide entering band use one detector.
+    // Keep one execution shape warm. A shape change can force Core ML to
+    // reopen or rebuild its cached graph in the middle of a live session.
     stage = "load_detector";
     NSURL *det = [NSURL fileURLWithPath:@"det.mlmodelc" isDirectory:YES];
     MLModel *model = [MLModel modelWithContentsOfURL:det configuration:config error:NULL];
-    if (!bindInput(&portrait, model, shortSide, longSide) ||
-        !bindInput(&landscape, model, longSide, shortSide)) return NO;
+    if (!bindInput(&detector, model, mapWidth, mapHeight)) return NO;
     stage = "load_reader";
     NSURL *rec = [NSURL fileURLWithPath:@"rec.mlmodelc" isDirectory:YES];
     model = [MLModel modelWithContentsOfURL:rec configuration:config error:NULL];
@@ -258,15 +258,14 @@ NSArray *control_live_lines(const uint8_t *pixels, int width, int height) {
         ready = loadAlphabet() && loadHead() && loadNetworks();
     });
     if (!ready || !pixels || width < 1 || height < 1) return nil;
-    Network *detector = width > height ? &landscape : &portrait;
-    double scale = MIN((double)detector->width / width, (double)detector->height / height);
+    double scale = MIN((double)mapWidth / width, (double)mapHeight / height);
     int w = MAX(32, (int)round(width * scale / 32) * 32);
     int h = MAX(32, (int)round(height * scale / 32) * 32);
-    if (!prepareInput(detector, pixels, width, width, height, w, h)) return nil;
+    if (!prepareInput(&detector, pixels, width, width, height, w, h)) return nil;
     CGRect boxes[512];
     CGRect *regions = boxes;
     __block int count = 0;
-    BOOL ok = predict(detector, @"prob", detector->height, detector->width, ^(Output map) {
+    BOOL ok = predict(&detector, @"prob", mapHeight, mapWidth, ^(Output map) {
         memset(foreground, 0, w * h);
         for (int y = 1; y < h - 1; ++y) {
             for (int x = 1; x < w - 1; ++x) {

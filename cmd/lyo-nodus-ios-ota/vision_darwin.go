@@ -102,8 +102,12 @@ func liveModelStage() recognitionStage {
 
 func liveNeuralEngine() bool { return C.control_live_neural_engine() != 0 }
 
+func controlTestImage() imageSample {
+	return imageSample{pixels: C.control_test_image(), screen: observation{Width: C.ControlTestWidth, Height: C.ControlTestHeight}}
+}
+
 func (v *visionWorker) check() error {
-	image := imageSample{pixels: C.control_test_image(), screen: observation{Width: C.ControlTestWidth, Height: C.ControlTestHeight}}
+	image := controlTestImage()
 	if image.pixels == nil {
 		return recognitionStage("sample_creation")
 	}

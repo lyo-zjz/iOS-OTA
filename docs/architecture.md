@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.12.0`
+Document revision: `2.12.1`
 
 Revised: `2026-12-15`
 
@@ -23,15 +23,16 @@ band per request. Pass no profile, pairing, control socket or input commands
 to the child. Never expose an OCR service. Prepare both resolutions with a
 synthetic bilingual image before requesting the display lease.
 
-Control 2.16.0 loads one PP-OCRv6 Small detector and recognizer per live
+Control 2.16.1 loads one PP-OCRv6 Small detector and recognizer per live
 worker. Select CPU and Neural Engine when available, or CPU on a host
 without an exposed Neural Engine. Report the requested policy and model
 identity. Use scoped tensor access and honor the actual strides. Report
 failed check stages without including image data or recognition results.
 Allow for cold model compilation during preparation before the lease.
 
-Fit each luminance band into a 1280-by-640 or 640-by-1280 detector input
-according to orientation. Group connected probability regions, expand
+Fit each luminance band into a fixed 640-by-1280 detector input. Keep the
+prepared prediction shape throughout the stream to avoid reshaping the
+model during a scroll. Group connected probability regions, expand
 each text line and recognize a 48-by-320 crop. The recognizer produces
 40 steps of 120 features. Use Accelerate on the CPU to apply the packaged
 classification weights, decode 18,710 classes with greedy CTC and compute

@@ -94,22 +94,30 @@ func (v *visionWorker) computeUnits() string {
 	return "cpuOnly"
 }
 
-func (v *visionWorker) start() error {
+func (v *visionWorker) command() (*exec.Cmd, error) {
 	path, err := filepath.Abs(v.path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	root := os.Getenv("LYO_NODUS_IOS_OTA_RUNTIME_ROOT")
 	if root == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return err
+			return nil, err
 		}
 		root = filepath.Join(home, "Library", "Application Support", linkcore.ServiceName)
 	}
 	cmd := exec.CommandContext(v.ctx, path, "control", visionWorkerFlag)
 	cmd.Dir = filepath.Join(root, "control", "pp-ocrv6-small")
 	cmd.Env = []string{"HOME=" + os.Getenv("HOME"), "TMPDIR=" + os.TempDir()}
+	return cmd, nil
+}
+
+func (v *visionWorker) start() error {
+	cmd, err := v.command()
+	if err != nil {
+		return err
+	}
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return err
