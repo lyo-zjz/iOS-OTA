@@ -35,12 +35,13 @@ This product includes software developed at Anchor Browser.
 
 ## PP-OCRv6 Small
 
-Control 2.16.3 uses the [OhMyShot format 2 Core ML conversion](https://huggingface.co/MoraxCheng/ohmyshot-ppocrv6-small-coreml/tree/787b19abc12b19a2b3faa3258777a330036ef222)
+Control 2.16.4 uses the [OhMyShot format 2 Core ML conversion](https://huggingface.co/MoraxCheng/ohmyshot-ppocrv6-small-coreml/tree/787b19abc12b19a2b3faa3258777a330036ef222)
 of PaddlePaddle's [text detector](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_safetensors/tree/eae2ee920a39fb3087637d3dbb58df1896ec1f24)
 and [text recognizer](https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_safetensors/tree/fe049fb103f57443fe8840c54ed06b702f3c1de5).
-iOS OTA narrows the enumerated input shapes of both packages and sets
-the detector's default input to portrait. The graphs and weights are
-unchanged. The build compiles both packages with Apple's Core ML compiler
+iOS OTA limits the input shapes of both packages. Neural Engine builds use
+a portrait detector by default. CPU-only builds set static input dimensions
+in the model description and MIL function. The operations and weights
+are unchanged. The build compiles both packages with Apple's Core ML compiler
 and installs a modification notice, projection weights, character table and
 [upstream license and conversion notice](https://huggingface.co/MoraxCheng/ohmyshot-ppocrv6-small-coreml/blob/787b19abc12b19a2b3faa3258777a330036ef222/LICENSE.txt).
 

@@ -13,7 +13,7 @@ In one physical-device demo an agent installed Instagram from the App Store over
 [Control](docs/control.md) runs on your Mac. Receive [live screen changes](docs/control.md#live-observation)
 while controlling the phone over a single agent connection. Interact with a [live browser
 view](docs/control.md#local-browser), inspect accessible controls without
-video, or use Vision for on-demand reads. Control 2.16.3 uses PP-OCRv6 Small
+video, or use Vision for on-demand reads. Control 2.16.4 uses PP-OCRv6 Small
 on the Mac to read and follow text in the live video, with the Apple Neural
 Engine enabled on supported hardware. Compare session
 IDs across network changes to distinguish a surviving connection from a new one.

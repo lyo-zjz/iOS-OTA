@@ -1,6 +1,6 @@
 #define ACCELERATE_NEW_LAPACK
 #import <Foundation/Foundation.h>
-#import <CoreML/CoreML.h>
+#import "live_compute.h"
 #import <Accelerate/Accelerate.h>
 #import "video.h"
 
@@ -47,14 +47,8 @@ static BOOL bindInput(Network *net, MLModel *model, int width, int height) {
 
 static BOOL loadNetworks(void) {
     MLModelConfiguration *config = [[[MLModelConfiguration alloc] init] autorelease];
-    config.computeUnits = MLComputeUnitsCPUOnly;
-    for (id<MLComputeDeviceProtocol> device in MLModel.availableComputeDevices) {
-        if ([device isKindOfClass:MLNeuralEngineComputeDevice.class]) {
-            neuralEngine = YES;
-            config.computeUnits = MLComputeUnitsCPUAndNeuralEngine;
-            break;
-        }
-    }
+    neuralEngine = control_has_neural_engine();
+    config.computeUnits = neuralEngine ? MLComputeUnitsCPUAndNeuralEngine : MLComputeUnitsCPUOnly;
     // Keep one execution shape warm. A shape change can force Core ML to
     // reopen or rebuild its cached graph in the middle of a live session.
     stage = "load_detector";

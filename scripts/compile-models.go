@@ -2,8 +2,14 @@
 // the original packages against config/pp-ocrv6-small.sha256.
 package main
 
+/*
+#cgo CFLAGS: -x objective-c -fblocks
+#cgo LDFLAGS: -framework Foundation -framework CoreML
+#include "../cmd/lyo-nodus-ios-ota/live_compute.h"
+*/
+import "C"
+
 import (
-	"bytes"
 	"log"
 	"os"
 	"os/exec"
@@ -13,11 +19,6 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
-const notice = `iOS OTA modifies PP-OCRv6 Small's Core ML input descriptions.
-The detector uses portrait by default. Both models keep two enumerated
-input sizes. The computation graphs and weights are unchanged.
-`
-
 func main() {
 	if len(os.Args) != 3 {
 		log.Fatal("expected staging and model directories")
@@ -25,8 +26,16 @@ func main() {
 	stage, target := os.Args[1], os.Args[2]
 	out := filepath.Join(stage, "compiled")
 	check(os.Mkdir(out, 0700))
-	compile(stage, out, "det", shape(1280, 640), shape(640, 640))
-	compile(stage, out, "rec", shape(48, 320), shape(48, 160))
+	notice := "iOS OTA changes PP-OCRv6 Small input shapes. Operations and weights are unchanged.\n"
+	if C.control_has_neural_engine() != 0 {
+		notice += "Both models keep two enumerated inputs. The detector defaults to portrait.\n"
+		compile(stage, out, "det", shape(1280, 640), shape(640, 640))
+		compile(stage, out, "rec", shape(48, 320), shape(48, 160))
+	} else {
+		notice += "Both models use fixed input dimensions in Core ML and MIL.\n"
+		compile(stage, out, "det", shape(640, 640), nil)
+		compile(stage, out, "rec", shape(48, 320), nil)
+	}
 	for _, name := range []string{"characters.txt", "head.bin", "LICENSE.txt"} {
 		check(os.Rename(filepath.Join(stage, name), filepath.Join(out, name)))
 	}
@@ -63,12 +72,30 @@ func compile(stage, out, name string, primary, small []byte) {
 	check(err)
 	// Core ML's Model.proto and FeatureTypes.proto define the path
 	// description.input.type.multiArrayType, shape and enumeratedShapes.
-	// Only the single image input changes. Leave the MIL program intact.
-	shapes := append(field(1, field(1, primary)), field(1, field(1, small))...)
+	var shapes []byte
+	if small != nil {
+		shapes = append(field(1, field(1, primary)), field(1, field(1, small))...)
+	}
 	model = replace(model, []protowire.Number{2, 1, 3, 5}, func(array []byte) []byte {
 		array = replace(array, []protowire.Number{1}, func([]byte) []byte { return primary })
 		return replace(array, []protowire.Number{21}, func([]byte) []byte { return shapes })
 	})
+	if small == nil {
+		// MIL.proto requires a matching static signature for main(x).
+		// mlProgram.functions.value.inputs.type.tensorType.dimensions
+		dims := primary
+		model = replace(model, []protowire.Number{502, 2, 2, 1, 2, 1, 3}, func([]byte) []byte {
+			size, n := protowire.ConsumeVarint(dims)
+			if n < 0 {
+				log.Fatal("unexpected Core ML input rank")
+			}
+			dims = dims[n:]
+			return field(1, protowire.AppendVarint([]byte{8}, size))
+		})
+		if len(dims) != 0 {
+			log.Fatal("unexpected Core ML input rank")
+		}
+	}
 	check(os.WriteFile(path, model, 0600))
 	cmd := exec.Command("xcrun", "coremlcompiler", "compile", pkg, out)
 	cmd.Stderr = os.Stderr
@@ -80,19 +107,27 @@ func replace(msg []byte, path []protowire.Number, edit func([]byte) []byte) []by
 	if len(path) == 0 {
 		return edit(msg)
 	}
-	for pos := 0; pos < len(msg); {
-		num, typ, n := protowire.ConsumeField(msg[pos:])
+	var out []byte
+	found := false
+	for len(msg) != 0 {
+		num, typ, n := protowire.ConsumeField(msg)
 		if n < 0 {
 			log.Fatal(protowire.ParseError(n))
 		}
 		if num == path[0] && typ == protowire.BytesType {
-			_, _, header := protowire.ConsumeTag(msg[pos:])
-			data, _ := protowire.ConsumeBytes(msg[pos+header:])
-			out := append(bytes.Clone(msg[:pos]), field(num, replace(data, path[1:], edit))...)
-			return append(out, msg[pos+n:]...)
+			found = true
+			_, _, header := protowire.ConsumeTag(msg)
+			data, _ := protowire.ConsumeBytes(msg[header:])
+			if updated := replace(data, path[1:], edit); updated != nil {
+				out = append(out, field(num, updated)...)
+			}
+		} else {
+			out = append(out, msg[:n]...)
 		}
-		pos += n
+		msg = msg[n:]
 	}
-	log.Fatalf("missing Core ML input field %d", path[0])
-	return nil
+	if !found {
+		log.Fatalf("missing Core ML input field %d", path[0])
+	}
+	return out
 }

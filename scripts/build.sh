@@ -119,7 +119,7 @@ mv -f "${workspace_stage}/go.work" "${workspace_file}"
 # to Control. Only the build downloads data. The worker is fully offline.
 control_root="${runtime_root}/control"
 model_root="${control_root}/pp-ocrv6-small"
-if [[ ! -f "${model_root}/NOTICE.txt" ]]; then
+if [[ ! -f "${model_root}/NOTICE.txt" || "${script_directory}/compile-models.go" -nt "${model_root}/NOTICE.txt" ]]; then
   xcrun --find coremlcompiler >/dev/null || fail "Xcode coremlcompiler is required"
   pack="https://huggingface.co/MoraxCheng/ohmyshot-ppocrv6-small-coreml/resolve/787b19abc12b19a2b3faa3258777a330036ef222"
   manifest="${module_directory}/config/pp-ocrv6-small.sha256"
