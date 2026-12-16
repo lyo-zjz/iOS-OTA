@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.12.1`
+Document revision: `2.12.2`
 
 Revised: `2026-12-15`
 
@@ -23,12 +23,21 @@ band per request. Pass no profile, pairing, control socket or input commands
 to the child. Never expose an OCR service. Prepare both resolutions with a
 synthetic bilingual image before requesting the display lease.
 
-Control 2.16.1 loads one PP-OCRv6 Small detector and recognizer per live
+Control 2.16.2 loads one PP-OCRv6 Small detector and recognizer per live
 worker. Select CPU and Neural Engine when available, or CPU on a host
 without an exposed Neural Engine. Report the requested policy and model
 identity. Use scoped tensor access and honor the actual strides. Report
 failed check stages without including image data or recognition results.
 Allow for cold model compilation during preparation before the lease.
+
+After verifying the pinned pack, the build selects two of each model's
+original input shapes. In width by height order the detector retains
+640 by 1280 and 640 by 640, and the recognizer retains 320 by 48 and
+160 by 48. The first shape is the default and the only one used at
+runtime. Keeping an enumerated pair preserves the Neural Engine execution
+path on the tested Mac while limiting the memory reserved for larger
+inputs. Leave the graphs and weights intact. Compile both packages in
+staging and publish the complete directory in one rename or swap.
 
 Fit each luminance band into a fixed 640-by-1280 detector input. Keep the
 prepared prediction shape throughout the stream to avoid reshaping the

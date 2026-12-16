@@ -54,34 +54,6 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# Assemble both Core ML models and their CTC alphabet before exposing them
-# to Control. Only the build downloads data. The worker is fully offline.
-control_root="${runtime_root}/control"
-model_root="${control_root}/pp-ocrv6-small"
-if [[ ! -d "${model_root}" ]]; then
-  xcrun --find coremlcompiler >/dev/null || fail "Xcode coremlcompiler is required"
-  pack="https://huggingface.co/MoraxCheng/ohmyshot-ppocrv6-small-coreml/resolve/787b19abc12b19a2b3faa3258777a330036ef222"
-  manifest="${module_directory}/config/pp-ocrv6-small.sha256"
-  models="${staging_root}/pp-ocrv6-small"
-  mkdir -p "${control_root}" "${models}"
-  (
-    cd "${staging_root}"
-    while read -r digest file; do
-      curl --fail --location --silent --show-error --retry 3 --create-dirs \
-        "${pack}/${file}" --output "${file}"
-      [[ "$(shasum -a 256 "${file}" | awk '{print $1}')" == "${digest}" ]] \
-        || fail "unexpected PP-OCRv6 Small asset: ${file}"
-    done < "${manifest}"
-    for name in det rec; do
-      xcrun coremlcompiler compile "${name}.mlpackage" "${models}" >/dev/null
-    done
-    mv characters.txt head.bin LICENSE.txt "${models}/"
-  )
-  if [[ ! -d "${model_root}" ]]; then
-    mv "${models}" "${model_root}"
-  fi
-fi
-
 go_archive="${downloads_directory}/go${go_version}.darwin-arm64.tar.gz"
 if [[ ! -f "${go_archive}" ]]; then
   staged_archive="${staging_root}/go.tar.gz"
@@ -142,6 +114,30 @@ mkdir "${workspace_stage}"
   GOWORK=off "${go_binary}" work init "${module_directory}" "${source_root}"
 )
 mv -f "${workspace_stage}/go.work" "${workspace_file}"
+
+# Assemble both Core ML models and their CTC alphabet before exposing them
+# to Control. Only the build downloads data. The worker is fully offline.
+control_root="${runtime_root}/control"
+model_root="${control_root}/pp-ocrv6-small"
+if [[ ! -f "${model_root}/NOTICE.txt" ]]; then
+  xcrun --find coremlcompiler >/dev/null || fail "Xcode coremlcompiler is required"
+  pack="https://huggingface.co/MoraxCheng/ohmyshot-ppocrv6-small-coreml/resolve/787b19abc12b19a2b3faa3258777a330036ef222"
+  manifest="${module_directory}/config/pp-ocrv6-small.sha256"
+  mkdir -p "${control_root}"
+  (
+    cd "${staging_root}"
+    while read -r digest file; do
+      curl --fail --location --silent --show-error --retry 3 --create-dirs \
+        "${pack}/${file}" --output "${file}"
+      [[ "$(shasum -a 256 "${file}" | awk '{print $1}')" == "${digest}" ]] \
+        || fail "unexpected PP-OCRv6 Small asset: ${file}"
+    done < "${manifest}"
+    cd "${module_directory}"
+    GOWORK="${workspace_file}" GOCACHE="${cache_directory}/go-build" \
+      GOMODCACHE="${cache_directory}/go-mod" \
+      "${go_binary}" run ./scripts/compile-models.go "${staging_root}" "${model_root}"
+  )
+fi
 
 staged_binary="${staging_root}/lyo-nodus-ios-ota"
 ldflags="-s -w -X main.patchSHA=${patch_sha256}"

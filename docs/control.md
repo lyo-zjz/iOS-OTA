@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.16.1 · 2026-12-15
+Revision 2.16.2 · 2026-12-15
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -166,7 +166,7 @@ unavailable). `worker_restarts` counts worker restart attempts. These counters
 exclude the phone, the bridge and independent system processes.
 Send `stop` to end the operation. The client chooses every action.
 
-Control 2.16.1 uses [PP-OCRv6 Small](https://www.paddleocr.ai/latest/en/version3.x/algorithm/PP-OCRv6/PP-OCRv6.html)
+Control 2.16.2 uses [PP-OCRv6 Small](https://www.paddleocr.ai/latest/en/version3.x/algorithm/PP-OCRv6/PP-OCRv6.html)
 for local live recognition. `control --prepare`, `control --check` and live
 `stats` report `live_model` and `live_compute_units`. Control requests
 `cpuAndNeuralEngine` when Core ML exposes an Apple Neural Engine and
@@ -183,8 +183,11 @@ or very long labels. The on-demand reader and read-only watch use Apple
 Vision with automatic language detection. A `vision` source identifies
 visual evidence in the protocol regardless of the recognition engine.
 
-The build downloads the pinned model resources once and compiles them under
-`control/pp-ocrv6-small` in the [runtime root](architecture.md).
+The build verifies the pinned model resources and limits each model to
+two input sizes before compilation. This cuts initial compilation time
+and memory reserved by the Neural Engine. It installs the compiled models
+and their notices under `control/pp-ocrv6-small` in the
+[runtime root](architecture.md).
 Keep that directory with the installation. No model download occurs when
 starting a session. An incomplete model installation fails the local check
 before the client requests phone access. A failed check identifies the
