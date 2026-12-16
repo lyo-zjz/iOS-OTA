@@ -10,10 +10,19 @@ In one physical-device demo an agent installed Instagram from the App Store over
 
 ## What the bridge provides
 
+[Control 2.22.0](docs/control.md) gives an agent three ways to operate a paired iPhone.
+They share one authenticated connection. Choose one interactive session at a time.
+
+| Mode | Use it for |
+| --- | --- |
+| Live (`--live`) | Inspect the moving picture and choose each action. |
+| Native (`--native`) | Address controls by identifier, label or role without streaming the display. |
+| [Local Execution](docs/control.md#local-execution) (`--live --local-execution`) | Give the Mac one bounded goal. It checks the visible heading and new screen after each gesture, and returns the outcome and final view. |
+
 [Control](docs/control.md) runs on your Mac. Receive [live screen changes](docs/control.md#live-observation)
 while controlling the phone over a single agent connection. Interact with a [live browser
 view](docs/control.md#local-browser), inspect accessible controls without
-video, or use Vision for on-demand reads. Control 2.21.0 can return the
+video, or use Vision for on-demand reads. Control can return the
 [next screen with an action](docs/control.md#feedback-for-agents) as compact
 text or a scaled image. Feedback sessions also support
 [typing on the visible iPhone keyboard](docs/control.md#phone-keyboard)
@@ -124,6 +133,7 @@ Run these against an active bridge. Substitute your own signed build, bundle ID 
 # Open one of these interfaces at a time. Stop a viewer before the next command.
 "$OTA" control --profile "$profile" --live
 "$OTA" control --profile "$profile" --live --feedback text
+"$OTA" control --profile "$profile" --live --local-execution
 "$OTA" control --profile "$profile" --web
 "$OTA" control --profile "$profile" --native
 "$OTA" video --profile "$profile" --check
@@ -147,6 +157,12 @@ a diagnostic sampler just to open an app.
 
 ## 中文
 
+三种控制方式共用同一条跨网连接。用 `--live` 看实时画面逐步操作，用
+`--native` 直接选择系统控件。用 [Local Execution](docs/control.md#local-execution)
+（`--live --local-execution`）给 Mac 一个目标，例如滚动到指定条目、打开条目并核对新页面，
+或根据当前读数调到目标值。每次操作都依据新画面决定，遇到歧义或回执不明就停止。
+输入沿用 iPhone 屏幕键盘，提交需要单独决定。
+
 [Control](docs/control.md) 在 Mac 上运行命令。[`--live`](docs/control.md#live-observation) 使用本地 PP-OCRv6 Small 模型，从已解码的视频中识别文字、跟踪滚动位置，同时接收操作。支持 Apple 神经网络引擎的 Mac 会启用该硬件。首次构建需要 Xcode 的 `coremlcompiler`，运行时请保留模型目录。可通过 `control --prepare` 离线检查模型和计算配置。也可在[本机浏览器](docs/control.md#local-browser)操作手机、直接读取控件，或用 Vision 按需读屏。
 
 在同一次实时控制中发送 `stats`，查看 `video.lost_packets` 和 `video.skipped_frames`。用 `decoded` 和 `hardware_decode` 确认解码情况。`discarded` 和 `failed` 只统计文字识别。
@@ -169,4 +185,4 @@ iOS 27 可以使用 [Swipe](docs/remote-capture.md#swipe) 在当前配对隧道�
 
 如果页面其他内容仍在变化，可在点击文字时指定 `anchor`，让 Mac 重新核对标题和目标控件。
 
-<!-- Documentation revision: 1.14.0 -->
+<!-- Documentation revision: 1.15.0 -->

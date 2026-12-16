@@ -1,10 +1,37 @@
 # iOS OTA Architecture
 
-Document revision: `2.17.1`
+Document revision: `2.18.0`
 
 Revised: `2026-12-16`
 
 ## Control
+
+Control 2.22.0 exposes Live, Native and Local Execution. Local Execution
+(`local-execution`) runs in the existing Go Control client on the paired Mac.
+It shares the live decoder, OCR worker, exclusive input lease and authenticated
+transport. The phone and daemon need no new service. The client owns one
+goal at a time and keeps the latest validated reading, bounded progress
+metadata and the final view. There is no external planner process, persistent
+frame history or new network listener.
+
+Reuse strings that already have normalized whitespace in Live, Native
+and Local Execution. List geometry needs only a label, vertical centre and
+height per visible item. Stop on repeated row sequences even if OCR changes
+their case. Check a release against the start of its own dispatch before
+admitting it as evidence. Ignore changes confined to the status bar when
+entering a goal, while still requiring an unchanged heading and content.
+
+Use the last delivered revision to bind a goal. Recheck the page heading and
+list on a current picture. Derive each vertical gesture from the visible rows.
+An explicit open also requires a unique target and a distinct postcondition.
+An adjustment requires an exact signed integer after a label and a one-unit
+transition in the requested direction after every tap. Neither input lists
+nor a count of blind taps are accepted. Compare fresh settled observations
+after release, on the original display generation. An acknowledgement by
+itself never advances a goal. Bound time and work, reject duplicate targets
+and stop when progress, context, or ownership becomes uncertain. An interrupted
+receipt cannot be reused by another action. See [Local Execution](control.md#local-execution)
+for the client contract.
 
 The optional [interactive simulator check](control.md#interactive-simulator-check)
 is compiled in the test target only. A CoreSimulator identifier and the

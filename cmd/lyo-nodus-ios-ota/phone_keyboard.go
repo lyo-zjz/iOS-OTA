@@ -248,13 +248,12 @@ type phoneEntry struct {
 // handed to the video transport, even for a multi-word spelling.
 func (e *phoneEntry) tap(ctx context.Context, point []float64) error {
 	start := time.Now()
-	sent, err := e.c.send(ctx, linkcore.VideoAction{Action: "tap", Point: point}, nil, 0)
+	stroke, err := e.c.send(ctx, linkcore.VideoAction{Action: "tap", Point: point}, nil, 0)
 	e.touchTime += time.Since(start)
 	if err != nil {
 		return err
 	}
 	e.dispatched = true
-	stroke := sent.(actionResult)
 	e.result.Sent = stroke.Sent
 	e.result.releasedAt = stroke.releasedAt
 	if stroke.Sent == nil || !*stroke.Sent {

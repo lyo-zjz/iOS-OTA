@@ -207,7 +207,7 @@ func TestControlFixtureSimulator(t *testing.T) {
 		t.Fatal("invalid portrait simulator screen")
 	}
 
-	cli := exec.CommandContext(ctx, ".build/lyo-nodus-ios-ota", "control", "--live", "--feedback", "text", "--duration", "480s", "--profile", profile)
+	cli := exec.CommandContext(ctx, ".build/lyo-nodus-ios-ota", "control", "--live", "--local-execution", "--duration", "480s", "--profile", profile)
 	cli.Stdin, cli.Stdout = os.Stdin, os.Stdout
 	start(cli)
 	conn, err := server.AcceptUnix()

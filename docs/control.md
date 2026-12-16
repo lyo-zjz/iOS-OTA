@@ -1,12 +1,17 @@
 # Control
 
-Revision 2.21.1 · 2026-12-16
+Revision 2.22.0 · 2026-12-16
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
 command loop, decodes video, recognizes text, matches controls and checks the
 result. The phone runs its usual system services. A signed test runner stays
 available for automated application tests. There is no phone shell or cloud OCR.
+
+Choose Live to see the display and direct individual actions, Native for
+accessible controls without video, or [Local Execution](#local-execution)
+to have the Mac work toward one visible goal. All three share the paired
+bridge and the same exclusive input lease.
 
 ## Connection lifetime
 
@@ -58,6 +63,7 @@ a bounded interactive session. Select a duration from 1 through 1800 seconds.
 "$OTA" control --profile "$profile" --read
 "$OTA" control --profile "$profile" --watch --duration 30s
 "$OTA" control --profile "$profile" --live --duration 5m
+"$OTA" control --profile "$profile" --live --local-execution --duration 5m
 "$OTA" control --profile "$profile" --duration 5m
 ~~~
 
@@ -91,6 +97,82 @@ verified outcomes and uncertain outcomes. Never retry input on a dropped
 response or resume it on a new generation. End capture on stop, closure,
 duration expiry or session loss. Release held input before closing the inner
 services. Stop screen sharing before opening the microphone or camera.
+
+## Local Execution
+
+Run `control --profile "$profile" --live --local-execution` on the paired Mac.
+The ready message advertises `mode: "local-execution"` and its goal methods.
+Feedback defaults to text. Choose `--feedback image` for the final picture.
+Standard live feedback actions, native tree reads and phone-keyboard typing
+remain available. No hardware keyboard, pasteboard or phone app is required.
+
+Use the revision in the last delivered view and a unique, visible heading
+as `anchor`. Local goals require the full view. Clear any previous rectangular
+focus with `read` and `{"focus":{}}`. Inspect a fresh `read` if the page has changed. Each example
+is an independent request on its own observed page.
+
+~~~json
+{"jsonrpc":"2.0","id":1,"method":"locate","params":{"revision":3,"anchor":"Select Region","text":"Canada","direction":"down","max_swipes":5}}
+~~~
+
+`locate` stops on the visible row without tapping. Only an exact, unique
+label inside the list counts. A direction of `down` reveals later rows and
+`up` reveals earlier rows. With no direction the Mac only checks the current
+view. The optional `area` is a normalized [left, top, width, height] rectangle
+below the heading for the scrollable list. By default the Mac uses the area
+below the heading. Supply a tighter rectangle to exclude fixed toolbars.
+Keep the heading in place and the target fully within the list.
+Automatic scrolling needs at least four
+distinct row positions. If the heading collapses or too few labels are
+visible, inspect the latest page before making a new decision.
+
+~~~json
+{"jsonrpc":"2.0","id":2,"method":"open","params":{"revision":17,"anchor":"Settings","text":"General","expect":{"text":"About"}}}
+~~~
+
+`open` can use the same list options. It requires a new visual `expect`
+label, absent before the tap. It selects the named row once and verifies
+the destination. Reserve this for navigation. Keep actions such as sending,
+deleting or purchasing separate. The Mac cannot infer the consequences
+of arbitrary labels.
+
+~~~json
+{"jsonrpc":"2.0","id":3,"method":"adjust","params":{"revision":25,"anchor":"Editor","label":"Size","value":5,"increase":"Larger","decrease":"Smaller","max_steps":6}}
+~~~
+
+`adjust` reads a single label with a decimal integer such as `Size 2`.
+It chooses the named increase or decrease control from the current value.
+It checks each one-unit transition before another tap. If the target is
+already visible, adjustment succeeds without input. If the required change
+exceeds the budget, no input is sent.
+
+Both `max_swipes` (when scrolling) and `max_steps` default to 6 and allow
+1–12. The optional whole-goal `timeout_ms` defaults to 20000 and allows
+100–60000. Each release gives the next observation up to five seconds.
+The session deadline takes precedence. Keep stdin open until
+the reply. A stop request, input closure, loss of the session or a timeout
+ends work. Send only one request at a time. No gesture is retried or
+continued on a new connection.
+
+Inspect `verified` and `outcome`, plus `reason` on a stop. `swipes` and
+`taps` count acknowledged releases for this goal. A release from an
+earlier request is invalid. `response_ms` includes all steps and the final
+feedback. `timing` divides that interval into touch, observation and
+feedback milliseconds. On success `match` identifies the verified label in
+the last observation. A changed picture or a successful release alone cannot
+prove the goal. Inspect the returned view or read again before deciding
+what to do after a partial result. A duplicate target, a missing heading,
+no list progress or an unexpected value stops the request. The ordinary
+Live and Native modes do not accept these goal methods.
+
+Measure the Mac's per-page list decision cost independently from device
+transport, video, OCR and model turns. After building, run this benchmark.
+
+~~~sh
+source .build/build-env.sh
+GOWORK="$workspace_file" GOCACHE="$cache_directory/go-build" GOMODCACHE="$cache_directory/go-mod" \
+  "$go_binary" test -run '^$' -bench '^BenchmarkLocalListDecision$' -benchmem ./cmd/lyo-nodus-ios-ota
+~~~
 
 ## Feedback for agents
 
@@ -129,7 +211,9 @@ time spent on an explicit expectation counting against that wait. A missing
 view leaves the receipt intact. Request `read` for a fresh view on a quiet,
 unchanged or still-moving page. A stale screen rejects input and can return
 the latest view in `error.data`. Inspect it before making a new decision.
-Never resend uncertain input. No action list, automatic tap or retry runs.
+Never resend uncertain input. Live feedback does not queue actions. Only
+an explicit goal in Local Execution can navigate or adjust a value
+across multiple observations. Each subsequent step depends on new evidence.
 
 In 2.18.1 the next live notification wakes a visual expectation immediately.
 After a swipe without a confirmed expectation, the client requires the
@@ -407,6 +491,10 @@ recognition resumes on a new picture within the same display generation.
 It needs no device, real profile or pairing. The process measurements
 exclude the generator and the phone transport.
 
+The 30 FPS run also checks Local Execution with a changing list. A goal
+must find a row through the live model, tap its actual location once
+and confirm the new page. The test feeds only synthetic media to Control.
+
 ~~~sh
 source .build/build-env.sh
 GOWORK="$workspace_file" GOCACHE="$cache_directory/go-build" GOMODCACHE="$cache_directory/go-mod" \
@@ -434,8 +522,8 @@ LYO_NODUS_IOS_OTA_SIMULATOR="$SIMULATOR_UDID" \
 Use an explicit booted simulator UUID. The test checks membership in
 CoreSimulator before starting capture or accepting input. It binds to
 one portrait screen, streams it into VideoToolbox and connects the
-candidate CLI to a private temporary socket. Use the same JSON requests
-as for live text feedback. Select each action from the current view.
+candidate CLI to a private temporary socket. It runs Local Execution
+with text feedback. Select each action or goal from the current view.
 The simulator transport accepts taps, swipes, explicit launches by
 bundle identifier and stop. Test a launch with a visual expectation.
 Native process assertions require the paired Mac. No keyboard

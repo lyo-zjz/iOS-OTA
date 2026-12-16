@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const (
@@ -61,7 +62,22 @@ type selector struct {
 	Text       string `json:"text,omitempty"`
 }
 
-func normalized(s string) string { return strings.Join(strings.Fields(s), " ") }
+// The common case is already normalized. Keep those labels in place
+// instead of allocating a slice and joining the same words on every read.
+func normalized(s string) string {
+	s = strings.TrimSpace(s)
+	for i, r := range s {
+		if r == ' ' {
+			if i == 0 || s[i-1] != ' ' {
+				continue
+			}
+		} else if !unicode.IsSpace(r) {
+			continue
+		}
+		return strings.Join(strings.Fields(s), " ")
+	}
+	return s
+}
 
 func (q selector) valid() bool {
 	if q.native() {

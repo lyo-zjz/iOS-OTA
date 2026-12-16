@@ -127,6 +127,7 @@ func TestLiveVideo(t *testing.T) {
 			replayLive(t, dir, fps, travel, clip)
 			if fps == 30 {
 				checkFeedbackCost(t, clip)
+				checkLocalExecutionVideo(t, clip)
 			}
 		})
 	}
@@ -137,6 +138,72 @@ func TestLiveVideo(t *testing.T) {
 		}
 		checkWorkerRecovery(t, clip)
 	})
+}
+
+// Use real HEVC decoding and OCR. Feed each new scene only in response
+// to the correct gesture, through the same controller as a live session.
+func checkLocalExecutionVideo(t *testing.T, clip []byte) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	v := &visionWorker{ctx: ctx, path: "../../.build/lyo-nodus-ios-ota"}
+	if err := v.start(); err != nil {
+		t.Fatal(err)
+	}
+	defer v.close()
+	c := &controller{feedback: "text", localExecution: true, ready: make(chan struct{}),
+		actions: make(chan linkcore.VideoAction, 1), receipts: make(chan linkcore.Response, 1)}
+	defer c.display.close()
+	var seq int
+	feed := func(end int) {
+		for seq < end {
+			n := int(binary.BigEndian.Uint32(clip))
+			seq++
+			f := &linkcore.VideoFrame{Sequence: uint64(seq), Codec: "hevc", Key: seq == 1, Bytes: n, ReceivedAt: time.Now()}
+			if err := c.consume(linkcore.Response{Frame: f, MediaData: clip[4 : 4+n], Generation: 1}); err != nil {
+				t.Fatal(err)
+			}
+			clip = clip[4+n:]
+		}
+	}
+	feed(180)
+	c.startLive(ctx, false, v)
+	defer func() { cancel(); <-c.live.stopped }()
+	first := c.nextView(ctx, 0, time.Time{})
+	if first == nil {
+		t.Fatal("missing initial list")
+	}
+	done := make(chan rpcReply, 1)
+	go func() {
+		line := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"open","params":{"revision":%d,"anchor":"Control","text":"Notebook","direction":"down","expect":{"text":"Details"}}}`, first.Revision)
+		r, _ := c.dispatch(ctx, []byte(line), map[string]bool{})
+		done <- r
+	}()
+	for _, end := range []int{282, 372} {
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case r := <-done:
+			t.Fatalf("early result %+v error %+v", r.Result, r.Error)
+		case a := <-c.actions:
+			if end == 282 {
+				if a.Action != "swipe" || a.From[1] <= a.To[1] {
+					t.Fatal(a)
+				}
+			} else if a.Action != "tap" || a.Point[0] < .16 || a.Point[0] > .5 || a.Point[1] < .36 || a.Point[1] > .46 {
+				t.Fatal(a)
+			}
+			at := time.Now()
+			c.receipts <- linkcore.Response{Generation: 1, Swipe: &linkcore.SwipeReceipt{ReleasedAt: &at}}
+			feed(end)
+		}
+	}
+	r := <-done
+	result, ok := r.Result.(goalResult)
+	if !ok || !result.Verified || result.Taps != 1 || result.Swipes != 1 || result.View == nil || result.Match.Text != "Details" || len(c.actions) != 0 {
+		t.Fatalf("bad local result %+v error %+v", result, r.Error)
+	}
+	t.Logf("Local Execution verified one swipe, one tap and the destination in %d ms with synthetic media", result.ResponseMS)
 }
 
 // Compare views of exactly the same synthetic, full-size HEVC frame.

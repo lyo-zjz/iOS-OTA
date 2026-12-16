@@ -56,9 +56,33 @@ func (c *controller) settledView(ctx context.Context, before uint64, after time.
 	if after.IsZero() {
 		deadline = time.Now().Add(feedbackWait)
 	}
+	for {
+		s := c.live.settledSample(ctx, before, after, hold, deadline)
+		if s == nil {
+			return nil
+		}
+		view := s.feedbackView(c.feedback)
+		s.release()
+		known := c.live.stable.Load()
+		if known != nil && known.Revision == s.screen.Revision && ctx.Err() == nil {
+			if view != nil {
+				c.presented = &s.screen
+			}
+			return view
+		}
+		if !time.Now().Before(deadline) {
+			return nil
+		}
+	}
+}
+
+// Intermediate local decisions use the same release and settling checks as
+// feedback, without serializing text or encoding a picture after every step.
+// The caller owns the returned sample.
+func (l *liveFeed) settledSample(ctx context.Context, before uint64, after time.Time, hold time.Duration, deadline time.Time) *imageSample {
 	for ctx.Err() == nil {
 		wake := deadline
-		known := c.live.stable.Load()
+		known := l.stable.Load()
 		if known != nil && known.Revision > before && known.Received.After(after) {
 			// A network pause between motion and lift can look settled. Do
 			// not retain the frame while waiting for the next recognition.
@@ -67,15 +91,11 @@ func (c *controller) settledView(ctx context.Context, before uint64, after time.
 				if until.Before(wake) {
 					wake = until
 				}
-			} else if s, err := c.live.checkedSample(after); err == nil {
-				view := s.feedbackView(c.feedback)
-				s.release()
-				if c.live.stable.Load() == known && ctx.Err() == nil {
-					if view != nil {
-						c.presented = &s.screen
-					}
-					return view
+			} else if s, err := l.checkedSample(after); err == nil {
+				if l.stable.Load() == known && ctx.Err() == nil {
+					return s
 				}
+				s.release()
 			}
 		}
 		if !time.Now().Before(deadline) {
@@ -84,10 +104,10 @@ func (c *controller) settledView(ctx context.Context, before uint64, after time.
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-c.live.stopped:
+		case <-l.stopped:
 			return nil
 		case <-time.After(time.Until(wake)):
-		case <-c.live.updates:
+		case <-l.updates:
 		}
 	}
 	return nil

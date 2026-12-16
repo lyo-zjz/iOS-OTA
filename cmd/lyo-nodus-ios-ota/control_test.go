@@ -164,7 +164,7 @@ func TestScreenRPCDispatchAndCancellation(t *testing.T) {
 	c.actions = make(chan linkcore.VideoAction)
 	go func() { <-c.actions; cancel() }()
 	result, err := c.send(ctx, linkcore.VideoAction{Action: "tap", Point: []float64{0, 0}}, nil, 0)
-	if err != nil || result.(actionResult).Outcome != "unknown" || result.(actionResult).Sent != nil {
+	if err != nil || result.Outcome != "unknown" || result.Sent != nil {
 		t.Fatal(result, err)
 	}
 }

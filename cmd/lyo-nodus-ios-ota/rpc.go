@@ -110,6 +110,15 @@ func strictObject(raw []byte, target any) bool {
 func (c *controller) serve(ctx context.Context, in io.Reader, out *json.Encoder) error {
 	var updates <-chan screenUpdate
 	params := map[string]any{"generation": c.generation, "session_id": c.sessionID, "native": c.native, "live": c.live != nil}
+	switch {
+	case c.localExecution:
+		params["mode"] = "local-execution"
+		params["goals"] = []string{"locate", "open", "adjust"}
+	case c.live != nil:
+		params["mode"] = "live"
+	case c.native:
+		params["mode"] = "native"
+	}
 	if c.feedback != "" {
 		params["feedback"] = c.feedback
 		if view := c.nextView(ctx, 0, time.Time{}); view != nil {
@@ -124,16 +133,29 @@ func (c *controller) serve(ctx context.Context, in io.Reader, out *json.Encoder)
 	}
 	readerCtx, stop := context.WithCancel(ctx)
 	defer stop()
+	// An explicit stop or a closed input must interrupt even a multi-step
+	// goal that is waiting on a new picture. The reader never sends input.
+	work, interrupt := context.WithCancel(ctx)
+	defer interrupt()
 	lines := make(chan []byte)
 	readErr := make(chan error, 1)
 	go func() {
 		defer close(lines)
+		if c.localExecution {
+			defer interrupt()
+		}
 		scan := bufio.NewScanner(in)
 		scan.Buffer(make([]byte, 4096), 65537)
 		for scan.Scan() {
 			line := bytes.TrimSpace(scan.Bytes())
 			if len(line) == 0 {
 				continue
+			}
+			if c.localExecution {
+				var req rpcRequest
+				if json.Unmarshal(line, &req) == nil && req.Method == "stop" {
+					interrupt()
+				}
 			}
 			select {
 			case lines <- bytes.Clone(line):
@@ -160,7 +182,7 @@ func (c *controller) serve(ctx context.Context, in io.Reader, out *json.Encoder)
 				return <-readErr
 			}
 			count++
-			reply, end := c.dispatch(ctx, line, seen)
+			reply, end := c.dispatch(work, line, seen)
 			if err := out.Encode(reply); err != nil {
 				return err
 			}
@@ -251,10 +273,15 @@ func (w waitOptions) duration() (time.Duration, error) {
 }
 
 func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
-	if ctx.Err() != nil {
+	if ctx.Err() != nil && r.Method != "stop" {
 		return nil, errStale
 	}
 	switch r.Method {
+	case "locate", "open", "adjust":
+		if !c.localExecution || c.live == nil || c.feedback == "" {
+			return nil, errMethod
+		}
+		return c.runGoal(ctx, r)
 	case "track":
 		var p struct {
 			Text *string `json:"text,omitempty"`
@@ -562,19 +589,32 @@ func (c *controller) perform(ctx context.Context, r rpcRequest) (any, error) {
 	return c.send(ctx, a, check.Expect, timeout)
 }
 
-func (c *controller) send(ctx context.Context, a linkcore.VideoAction, expect *selector, timeout time.Duration) (any, error) {
+func (c *controller) send(ctx context.Context, a linkcore.VideoAction, expect *selector, timeout time.Duration) (actionResult, error) {
+	if ctx.Err() != nil {
+		return actionResult{}, errStale
+	}
+	started := time.Now()
 	select {
 	case <-ctx.Done():
-		return nil, errStale
+		return actionResult{}, errStale
 	case c.actions <- a:
 		c.presented = nil
 	}
 	result := actionResult{Outcome: "unknown", Reason: "receipt_unavailable"}
 	select {
 	case <-ctx.Done():
+		// The operation may have reached the phone. Retire this inner
+		// stream so that a late receipt can never satisfy the next action.
+		if c.abort != nil {
+			c.abort()
+		}
 		return result, nil
 	case r := <-c.receipts:
-		if r.Generation != c.generation || r.Swipe == nil || r.Swipe.ReleasedAt == nil {
+		if r.Generation != c.generation || r.Swipe == nil || r.Swipe.ReleasedAt == nil ||
+			c.localExecution && (r.Swipe.ReleasedAt.Before(started) || r.Swipe.ReleasedAt.After(time.Now())) {
+			if c.abort != nil {
+				c.abort()
+			}
 			return result, nil
 		}
 		result.Receipt = r.Swipe
