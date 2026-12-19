@@ -1,8 +1,8 @@
 # iOS OTA Architecture
 
-Document revision: `2.18.0`
+Document revision: `2.19.0`
 
-Revised: `2026-12-16`
+Revised: `2026-12-19`
 
 ## Control
 
@@ -480,6 +480,44 @@ branch through `d318d87`; retain its location ownership and recovery behavior.
 This release adds exact readback, not Chicago job arbitration. Central jobs,
 durable operation receipts and serialization across two Macs remain a separate
 integration boundary. Each Mac retains its own existing pairing and profile.
+
+## Location in iOS OTA 2.23.0
+
+Every daemon runs one location worker. The profile owner's local socket
+accepts location status, set and restore even when HTTPS is disabled.
+An idle worker opens no Instruments connection. Set requires an active
+phone tunnel. Restore cancels intent even during recovery. Returning an
+accepted command does not prove that iOS applied it. Read status again
+and verify the phone through Core Location. Location responses are scoped
+to explicit location requests. Normal status contains no coordinates.
+
+The optional HTTPS endpoint shares that worker. Export a new client
+connection from the existing valid certificate and scoped token without
+rotating them or restarting the daemon. Only the client document leaves
+the host. The server private key stays on the Mac. Start the worker only
+after the local control socket is bound, then join it on shutdown.
+
+### Location options and limits
+
+| Path | Scope | Verification |
+| --- | --- | --- |
+| Local command | One paired development phone. No network API needed. | Wait for the command acknowledgement and check a fresh Core Location reading on the phone. |
+| HTTPS | An authenticated client on the private network uses the same worker. | Check the TLS pin, HTTP response, phone tunnel and command phase separately. |
+| Bluetooth LE | A peripheral can supply app data via the [Location and Navigation Service](https://www.bluetooth.com/specifications/specs/location-and-navigation-service-1-0-1/). | No public Core Bluetooth API was found for promoting arbitrary packets to a system location provider. |
+| GPS accessory | Apple describes supported external sources in [CLLocationSourceInformation](https://developer.apple.com/documentation/corelocation/cllocationsourceinformation/isproducedbyaccessory). [Bad Elf](https://bad-elf.com/pages/airlines-train) describes a hardware simulator bridge. | Check the exact accessory, simulator feed and [OS compatibility](https://bad-elf.com/pages/cleared-to-update) on a physical device. |
+
+For a single app's automated tests consider [Xcode location testing](https://developer.apple.com/documentation/xcode/simulating-location-in-tests).
+For device-wide development tests the current daemon reuses the paired
+Instruments channel. The phone can identify [software simulation](https://developer.apple.com/documentation/corelocation/cllocationsourceinformation/issimulatedbysoftware).
+Different consumers may treat the same signal differently.
+
+A location worker serializes operations on one Mac. It cannot fence a
+second independently paired Mac. Keep one writer until restore is confirmed.
+Never infer that an unreachable writer has stopped. A future multi-writer
+design would require a phone-scoped lease with fencing across hosts.
+A bounded simulation duration would also help unattended tests. An
+expired target must be cleared before reconnect and must never be reapplied.
+Neither distributed ownership nor automatic expiry is part of 2.23.0.
 
 ## iOS OTA location extension and naming
 

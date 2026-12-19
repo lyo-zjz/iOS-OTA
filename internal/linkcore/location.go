@@ -229,3 +229,21 @@ func (s *locationSession) pulse(ctx context.Context) {
 	defer ticker.Stop()
 	s.run(ctx, ticker.C)
 }
+
+// locationCommand runs on the owner socket. Accepted intent and device
+// acknowledgement are distinct. Only the worker opens an Instruments channel.
+func (d *Daemon) locationCommand(req LocationRequest) Response {
+	switch req.Action {
+	case "set":
+		if d.currentSession() == nil {
+			return errorResponse(coded("session_unavailable", "connect the paired phone before setting location", nil))
+		}
+		if err := d.location.set(*req.Latitude, *req.Longitude); err != nil {
+			return errorResponse(err)
+		}
+	case "restore":
+		d.location.clear()
+	}
+	state := d.location.snapshot(d.currentSession() != nil)
+	return Response{OK: true, Final: true, Event: "location_" + req.Action, Location: &state}
+}

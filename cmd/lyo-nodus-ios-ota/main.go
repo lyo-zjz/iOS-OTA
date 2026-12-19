@@ -222,9 +222,11 @@ func launchAgent(arguments []string) error {
 
 func run(arguments []string) error {
 	if len(arguments) == 0 {
-		return errors.New("command required: configure, configure-location, refresh-location, doctor, serve, status, watch, install, app-read, uninstall, stop, screenshot, video, control, swipe, sample, run-tests, launch-agent, version")
+		return errors.New("command required: configure, configure-location, refresh-location, location, doctor, serve, status, watch, install, app-read, uninstall, stop, screenshot, video, control, swipe, sample, run-tests, launch-agent, version")
 	}
 	switch arguments[0] {
+	case "location":
+		return location(arguments[1:])
 	case "refresh-location":
 		flags := flag.NewFlagSet("refresh-location", flag.ContinueOnError)
 		profile := flags.String("profile", "", "absolute profile path")

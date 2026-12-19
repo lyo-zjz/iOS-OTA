@@ -4,7 +4,7 @@
 
 **Control a paired iPhone from a Mac across networks.** Start a session on Wi-Fi. Once it’s active, the Mac can stay home while the iPhone switches to 5G. An agent can read the screen, operate the phone and verify the result. The same connection supports signed app installs, XCTest and live diagnostics.
 
-[Setup](#setup) · [Control modes](#control-modes) · [Local Execution](#local-execution) · [Command examples](#command-examples) · [中文](#中文)
+[Setup](#setup) · [Virtual location](#virtual-location) · [Control modes](#control-modes) · [Local Execution](#local-execution) · [Command examples](#command-examples) · [中文](#中文)
 
 [Watch two real iPhone demos](https://lyo-zjz.github.io/projects/ios-ota/). In one, an agent installs Instagram from the App Store over cellular. In the other, it opens Calculator from Control Center and calculates the volume of a cone.
 
@@ -138,6 +138,41 @@ Use an Apple silicon Mac with Xcode and its command-line tools, including `corem
 
 For a persistent background service, stop the foreground daemon, run `./scripts/install.sh` and use the executable path printed by the installer to run `launch-agent install --profile "$profile"`.
 
+## Virtual location
+
+Lyo Nodus iOS OTA 2.23.0 includes location simulation for development
+on a paired iPhone. Use the same release for the CLI and running daemon.
+Complete [Setup](#setup) and confirm Developer Mode and device services
+are ready. The local commands use your Mac's private socket. They work
+without a separate iPhone app or a location listener.
+
+```sh
+"$OTA" location status --profile "$profile"
+"$OTA" location set --profile "$profile" --latitude 49.8951 --longitude -97.1384
+"$OTA" location status --profile "$profile"
+"$OTA" location restore --profile "$profile"
+```
+
+A set affects the paired phone's system location. The command queues the
+change. Check for `active` and verify a fresh simulated reading in your app.
+The daemon keeps the target after the CLI exits and reapplies it when the
+phone reconnects. Restore on the same Mac and wait for `idle`, then verify
+a fresh normal reading. Only one Mac should set a target for a phone at a time.
+If a command times out, read status before deciding what to do next.
+
+For a phone app, optionally provision a dedicated HTTPS endpoint **before**
+starting the daemon. Use the Mac's own Tailnet IPv4 address. Choose a new,
+private output path and import the document on the intended phone only.
+
+```sh
+"$OTA" configure-location --profile "$profile" --listen "$MAC_TAILNET_IP:61443" --output "$CONNECTION_FILE"
+```
+
+For an existing listener, use `"$OTA" location export --profile "$profile" --output "$NEW_FILE"`
+to create a new copy without changing credentials. Protect the document like
+a password. Never commit it. Pin the exported certificate and send the bearer
+token only to that endpoint. See [location ownership and the HTTP interface](docs/architecture.md#ios-ota-location-extension-and-naming).
+
 ## Command examples
 
 Run these against an active bridge. Substitute your own signed build, bundle ID and installed test products. Use a new output path for each capture or test run.
@@ -178,6 +213,13 @@ a diagnostic sampler just to open an app.
 **iOS OTA 让 Mac 跨网络控制已配对的 iPhone。** Mac 可以留在家里，iPhone 建立连接后可切到 5G。Agent 能读屏、操作并确认结果，也能复用这条连接安装已签名的 App、运行 XCTest 和查看性能数据。
 
 [查看真机演示](https://lyo-zjz.github.io/projects/ios-ota/) · [安装与配对](#setup) · [命令示例](#command-examples) · [Control 2.22.0](docs/control.md)
+
+### 虚拟定位
+
+从 2.23.0 开始，配对完成后可在 Mac 直接使用 `location status`、`location set`
+和 `location restore`。无需 Viarc 或额外网络端口。设置会影响整台手机，退出命令后仍然有效。
+测试结束后请在同一台 Mac 恢复，并在手机上核实新的定位读数。
+[命令示例和可选 HTTPS 接口](#virtual-location)
 
 ### 三种控制模式
 

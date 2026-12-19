@@ -13,19 +13,27 @@ import (
 	"time"
 )
 
+type LocationRequest struct {
+	Action    string   `json:"action"`
+	Latitude  *float64 `json:"latitude,omitempty"`
+	Longitude *float64 `json:"longitude,omitempty"`
+}
+
 type Request struct {
-	Video            *VideoRequest   `json:"video,omitempty"`
-	Swipe            *SwipeRequest   `json:"swipe,omitempty"`
-	Sample           *SampleRequest  `json:"sample,omitempty"`
-	TestRun          *TestRunRequest `json:"test_run,omitempty"`
-	Command          string          `json:"command"`
-	AppPath          string          `json:"app_path,omitempty"`
-	BundleIdentifier string          `json:"bundle_identifier,omitempty"`
+	Location         *LocationRequest `json:"location,omitempty"`
+	Video            *VideoRequest    `json:"video,omitempty"`
+	Swipe            *SwipeRequest    `json:"swipe,omitempty"`
+	Sample           *SampleRequest   `json:"sample,omitempty"`
+	TestRun          *TestRunRequest  `json:"test_run,omitempty"`
+	Command          string           `json:"command"`
+	AppPath          string           `json:"app_path,omitempty"`
+	BundleIdentifier string           `json:"bundle_identifier,omitempty"`
 }
 
 type Response struct {
-	Input *InputResult `json:"input,omitempty"`
-	Tree  *ControlTree `json:"tree,omitempty"`
+	Location *LocationState `json:"location,omitempty"`
+	Input    *InputResult   `json:"input,omitempty"`
+	Tree     *ControlTree   `json:"tree,omitempty"`
 	*Continuity
 	Services      *Services          `json:"services,omitempty"`
 	DaemonVersion string             `json:"daemon_version,omitempty"`
@@ -236,6 +244,23 @@ func writeOneResponse(writer io.Writer, response Response) error {
 }
 
 func validateCommand(request Request) error {
+	if request.Command == "location" || request.Location != nil {
+		loc := request.Location
+		if request.Command != "location" || loc == nil || request.AppPath != "" || request.BundleIdentifier != "" || request.Video != nil || request.TestRun != nil || request.Swipe != nil || request.Sample != nil {
+			return coded("control_request_invalid", "location requires only a location request", nil)
+		}
+		switch loc.Action {
+		case "status", "restore":
+			if loc.Latitude == nil && loc.Longitude == nil {
+				return nil
+			}
+		case "set":
+			if loc.Latitude != nil && loc.Longitude != nil && validLocation(*loc.Latitude, *loc.Longitude) {
+				return nil
+			}
+		}
+		return coded("control_request_invalid", "invalid location action or coordinate", nil)
+	}
 	if request.Command == "video" {
 		if request.AppPath != "" || request.BundleIdentifier != "" || request.TestRun != nil || request.Sample != nil || request.Swipe != nil {
 			return coded("control_request_invalid", "video accepts only a video request", nil)

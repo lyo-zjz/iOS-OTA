@@ -195,44 +195,70 @@ func RefreshLocation(profile, output string) error {
 	return nil
 }
 
-func startLocationHTTPS(ctx context.Context, config LocationConfig, session *locationSession, active func() bool) (*http.Server, error) {
+func locationIdentity(config LocationConfig) (tls.Certificate, string, error) {
 	if err := config.validate(); err != nil {
-		return nil, err
+		return tls.Certificate{}, "", err
 	}
 	if err := requirePrivateRegularFile(config.Credentials, "location_credentials_missing", "location_credentials_permissions"); err != nil {
-		return nil, err
+		return tls.Certificate{}, "", err
 	}
 	data, err := os.ReadFile(config.Credentials)
 	if err != nil {
-		return nil, err
+		return tls.Certificate{}, "", err
 	}
 	var credentials locationCredentials
 	if err := json.Unmarshal(data, &credentials); err != nil {
-		return nil, err
+		return tls.Certificate{}, "", err
 	}
 	if len(credentials.Token) != 43 {
-		return nil, errors.New("invalid location credential")
+		return tls.Certificate{}, "", errors.New("invalid location credential")
 	}
 	cert, err := tls.X509KeyPair([]byte(credentials.Certificate), []byte(credentials.PrivateKey))
 	if err != nil {
-		return nil, err
+		return tls.Certificate{}, "", err
 	}
 	host, _, _ := net.SplitHostPort(config.Listen)
 	leaf, err := x509.ParseCertificate(cert.Certificate[0])
 	if err != nil {
-		return nil, err
+		return tls.Certificate{}, "", err
 	}
 	if err := leaf.VerifyHostname(host); err != nil {
-		return nil, errors.New("location certificate does not match the listener IP; run refresh-location")
+		return tls.Certificate{}, "", errors.New("location certificate does not match the listener IP; run refresh-location")
 	}
 	if time.Now().Before(leaf.NotBefore) || !time.Now().Before(leaf.NotAfter) {
-		return nil, errors.New("location certificate is not valid; run refresh-location")
+		return tls.Certificate{}, "", errors.New("location certificate is not valid; run refresh-location")
+	}
+	return cert, credentials.Token, nil
+}
+
+// ExportLocation creates a new client document without rotating the server
+// identity, changing its profile or interrupting an active session.
+func ExportLocation(profile, output string) error {
+	config, err := LoadConfig(profile)
+	if err != nil {
+		return err
+	}
+	if config.Location == nil {
+		return errors.New("location HTTPS is not configured")
+	}
+	cert, token, err := locationIdentity(*config.Location)
+	if err != nil {
+		return err
+	}
+	digest := sha256.Sum256(cert.Certificate[0])
+	return writeLocationFile(output, LocationConnection{URL: "https://" + config.Location.Listen, CertificateSHA256: hex.EncodeToString(digest[:]), Token: token})
+}
+
+func startLocationHTTPS(ctx context.Context, config LocationConfig, session *locationSession, active func() bool) (*http.Server, error) {
+	cert, token, err := locationIdentity(config)
+	if err != nil {
+		return nil, err
 	}
 	listener, err := tls.Listen("tcp", config.Listen, &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}})
 	if err != nil {
 		return nil, err
 	}
-	server := &http.Server{Handler: locationHandler(ctx, credentials.Token, session, active), ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 4096}
+	server := &http.Server{Handler: locationHandler(ctx, token, session, active), ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 4096}
 	context.AfterFunc(ctx, func() { server.Close() })
 	go func() { _ = server.Serve(listener) }()
 	return server, nil

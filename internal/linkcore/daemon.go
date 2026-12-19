@@ -440,6 +440,8 @@ func (d *Daemon) handleConnection(ctx context.Context, connection net.Conn) {
 		go func() { _, _ = io.Copy(io.Discard, input); cancel() }()
 		_ = connection.SetWriteDeadline(time.Now().Add(20 * time.Second))
 		_ = encoder.Encode(d.inspect(operation, request.Command))
+	case "location":
+		_ = encoder.Encode(d.locationCommand(*request.Location))
 	case "status":
 		_ = encoder.Encode(snapshotResponse(d.Snapshot()))
 	case "app-read":
@@ -506,7 +508,6 @@ func (d *Daemon) Serve(parent context.Context) error {
 			return err
 		}
 		defer server.Close()
-		go d.location.pulse(ctx)
 	}
 	listener, err := prepareUnixListener(d.socketPath)
 	if err != nil {
@@ -516,6 +517,7 @@ func (d *Daemon) Serve(parent context.Context) error {
 		_ = listener.Close()
 		_ = os.Remove(d.socketPath)
 	}()
+	go d.location.pulse(ctx)
 	go d.connectionLoop(ctx)
 	go func() {
 		<-ctx.Done()
@@ -533,9 +535,7 @@ func (d *Daemon) Serve(parent context.Context) error {
 		go d.handleConnection(ctx, connection)
 	}
 	d.setState(StateStopping, "")
-	if d.config.Location != nil {
-		<-d.location.done
-	}
+	<-d.location.done
 
 	d.operationMu.Lock()
 	if session := d.currentSession(); session != nil {

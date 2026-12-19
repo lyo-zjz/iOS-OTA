@@ -271,3 +271,76 @@ func TestLocationHTTPAuthorizationAndSlowDiscovery(t *testing.T) {
 		t.Fatal("HTTP disconnect stopped simulation")
 	}
 }
+
+func TestLocalLocationNoListener(t *testing.T) {
+	d := testDaemon(t)
+	if d.config.Location != nil {
+		t.Fatal("wanted local-only profile")
+	}
+	driver := &fakeLocation{}
+	d.location = newLocationSession(func(context.Context) (locationDriver, error) { return driver, nil })
+	d.openSession = func(context.Context, Config) (sessionHandle, error) { return &fakeSession{}, nil }
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- d.Serve(ctx) }()
+	for d.Snapshot().State != StateActive && ctx.Err() == nil {
+		time.Sleep(time.Millisecond)
+	}
+	invoke := func(req LocationRequest) LocationState {
+		t.Helper()
+		var result Response
+		if err := Call(ctx, d.profilePath, Request{Command: "location", Location: &req}, func(r Response) { result = r }); err != nil {
+			t.Fatal(err)
+		}
+		if !result.Final || !result.OK || result.Location == nil || !result.Location.TunnelActive {
+			t.Fatalf("command %v failed: %v", req.Action, result.ErrorCode)
+		}
+		return *result.Location
+	}
+	if invoke(LocationRequest{Action: "status"}).Phase != "idle" || driver.sets.Load() != 0 {
+		t.Fatal("unexpected initial state")
+	}
+	lat, lon := 0., -88.
+	invoke(LocationRequest{Action: "set", Latitude: &lat, Longitude: &lon})
+	awaitLocation(t, d.location, "active")
+	state := invoke(LocationRequest{Action: "status"})
+	if *state.Latitude != lat || *state.Longitude != lon || state.CommandTime == 0 {
+		t.Fatal("wrong target")
+	}
+	invoke(LocationRequest{Action: "restore"})
+	awaitLocation(t, d.location, "idle")
+	if driver.stops.Load() != 1 || invoke(LocationRequest{Action: "status"}).Latitude != nil {
+		t.Fatal("restore failed")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("location worker blocked shutdown")
+	}
+}
+
+func TestLocalLocationValidation(t *testing.T) {
+	lat, lon := 91., 0.
+	for _, req := range []Request{
+		{Command: "location"},
+		{Command: "status", Location: &LocationRequest{Action: "status"}},
+		{Command: "location", AppPath: "/tmp", Location: &LocationRequest{Action: "restore"}},
+		{Command: "location", Location: &LocationRequest{Action: "set", Latitude: &lat, Longitude: &lon}},
+		{Command: "location", Location: &LocationRequest{Action: "set", Longitude: &lon}},
+		{Command: "location", Location: &LocationRequest{Action: "restore", Longitude: &lon}},
+		{Command: "location", Location: &LocationRequest{Action: "export"}},
+	} {
+		if validateCommand(req) == nil {
+			t.Fatal("invalid location request accepted")
+		}
+	}
+	d := testDaemon(t)
+	if d.locationCommand(LocationRequest{Action: "set", Latitude: &lon, Longitude: &lon}).OK {
+		t.Fatal("offline set accepted")
+	}
+}

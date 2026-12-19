@@ -91,3 +91,32 @@ func TestRefreshLocationAfterAddressChangePreservesAuthority(t *testing.T) {
 		t.Fatal("failed export modified active certificate")
 	}
 }
+
+func TestExportLocationDoesNotRotate(t *testing.T) {
+	cfg, path := testConfig(t)
+	if err := WriteConfig(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	first, second := filepath.Join(dir, "initial.json"), filepath.Join(dir, "copy.json")
+	if ExportLocation(path, second) == nil {
+		t.Fatal("absent listener exported")
+	}
+	if err := ConfigureLocation(path, "100.87.87.49:61443", first); err != nil {
+		t.Fatal(err)
+	}
+	if err := ExportLocation(path, second); err != nil {
+		t.Fatal(err)
+	}
+	if ExportLocation(path, second) == nil {
+		t.Fatal("overwrote export")
+	}
+	a, _ := os.ReadFile(first)
+	b, err := os.ReadFile(second)
+	if err != nil || !bytes.Equal(a, b) || bytes.Contains(b, []byte("PRIVATE KEY")) {
+		t.Fatal("incorrect client export")
+	}
+	if info, err := os.Stat(second); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal("export permissions")
+	}
+}

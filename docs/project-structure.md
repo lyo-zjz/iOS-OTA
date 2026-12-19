@@ -1,7 +1,7 @@
 ---
 name: Project Structure
-revision: 3.0.0
-revised_at: 2026-12-15
+revision: 3.1.0
+revised_at: 2026-12-19
 status: authoritative
 source_revision: c7cb2eeddefa4472a34dd6f5bb65b590057b2e38
 analysis_model: gpt-6.2-sol
@@ -126,6 +126,11 @@ Reports FPS and network measures as device-scoped and attributes each app-state 
 Streams bounded newline-delimited JSON and summarizes elapsed time, observation counts, measured coverage, and dropped messages. Limits the setup timeout to negotiation, reports inner-service interruptions, and closes only that service on client disconnect. Negotiation, timed collection, output bounds, cancellation, and final accounting belong to one sampling session. A shortened run could appear complete, or a client disconnect could tear down the bridge. [Source](architecture.md).
 
 ### Paired phone system location
+
+As of iOS OTA 2.23.0, location control is available directly on the
+owner socket of every paired profile. The optional HTTPS listener
+shares the local worker. The CLI can export a client connection for
+an existing listener without changing its certificate.
 
 Controls system location on the daemon's verified phone, with daemon-owned lifetime and an explicitly configured location-only Tailnet entry point. Separates the lifetime of the device's location state from that of both local and remote requesters. Location could affect the wrong phone, reset unexpectedly, or be exposed to an unauthorized caller. [Source](architecture.md).
 
