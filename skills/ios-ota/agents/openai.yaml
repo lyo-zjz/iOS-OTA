@@ -1,0 +1,3 @@
+interface:
+  display_name: "iOS OTA"
+  short_description: "Control a paired iPhone and verify each result"

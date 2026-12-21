@@ -243,3 +243,104 @@ func TestFeedbackCannotInventAResult(t *testing.T) {
 		t.Fatal("returned evidence after cancellation")
 	}
 }
+
+func TestFeedbackRecognitionOverlapsOnlyTheQuietWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, first := fixtureLive(t)
+		c.live.stable.Store(nil)
+		p := liveLoop{liveFeed: c.live, last: first, changed: time.Now()}
+		time.Sleep(liveInterval)
+		if p.recognitionDue(time.Now()) {
+			t.Fatal("started a motion preview ahead of schedule")
+		}
+		p.settledOnly = true
+		if !p.recognitionDue(time.Now()) {
+			t.Fatal("feedback still waits for the whole quiet window before OCR")
+		}
+		pass := livePass{screen: first, band: fullScreen}
+		p.complete(pass)
+		if p.stable.Load() != nil || len(p.updates) != 0 {
+			t.Fatal("early recognition authorized a gesture")
+		}
+		time.Sleep(quietPeriod - liveInterval)
+		p.complete(pass)
+		if p.stable.Load() == nil || (<-p.updates).Phase != "settled" {
+			t.Fatal("missing settled feedback")
+		}
+		// A later movement must restart the full quiet window.
+		next := *first
+		next.Frame++
+		for i := range next.grid {
+			next.grid[i] ^= 128
+		}
+		p.track(time.Now(), &next)
+		p.complete(pass)
+		if p.stable.Load() != nil || len(p.updates) != 0 {
+			t.Fatal("published a superseded recognition")
+		}
+	})
+}
+
+func TestNativeTreeFeedbackReusesOnlyTheVerifiedRead(t *testing.T) {
+	opts, err := parseControl([]string{"--profile", "test", "--native", "--feedback", "tree"})
+	if err != nil || !opts.native || opts.live || opts.feedback != "tree" {
+		t.Fatal(opts, err)
+	}
+	for _, flags := range []string{"--live --feedback tree", "--feedback tree", "--native --feedback text"} {
+		if _, err := parseControl(strings.Fields("--profile test " + flags)); err == nil {
+			t.Fatalf("accepted %s", flags)
+		}
+	}
+	for _, tc := range []struct {
+		name                string
+		feedback, duplicate bool
+	}{
+		{"verified", true, false}, {"plain", false, false}, {"ambiguous", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			c := controller{generation: 4, native: true, treeFeedback: tc.feedback,
+				actions: make(chan linkcore.VideoAction, 6), receipts: make(chan linkcore.Response, 6)}
+			at := time.Now().Add(-time.Millisecond)
+			reply := func(received time.Time, nodes ...linkcore.ControlNode) {
+				c.receipts <- linkcore.Response{OK: true, Event: "control_reply", Generation: 4,
+					Tree: &linkcore.ControlTree{Width: 390, Height: 844, Received: received, Nodes: nodes}}
+			}
+			reply(at.Add(-time.Millisecond), linkcore.ControlNode{Identifier: "open", Bounds: [4]float64{.1, .1, .2, .2}})
+			c.receipts <- linkcore.Response{OK: true, Generation: 4, Swipe: &linkcore.SwipeReceipt{ReleasedAt: &at}}
+			sibling := linkcore.ControlNode{Identifier: "next"}
+			if tc.duplicate {
+				sibling.Identifier = "destination"
+			}
+			reply(at.Add(time.Microsecond), linkcore.ControlNode{Identifier: "destination"}, sibling)
+			v, err := c.execute(ctx, rpcRequest{Method: "tap", Params: []byte(`{"identifier":"open","expect":{"identifier":"destination"}}`)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result := v.(actionResult)
+			if len(c.actions) != 3 || (<-c.actions).Action != "tree" || (<-c.actions).Action != "tap" || (<-c.actions).Action != "tree" || c.display.decoder != nil {
+				t.Fatal("expected just the preflight, dispatch and verification")
+			}
+			if tc.duplicate {
+				if result.Tree != nil || result.Verified || result.Reason != errAmbiguous.Error() {
+					t.Fatal(result)
+				}
+				return
+			}
+			if !result.Verified || len(result.Evidence.Items) != 1 || result.Evidence.Items[0].Identifier != "destination" || (result.Tree != nil) != tc.feedback {
+				t.Fatal(result)
+			}
+			if tc.feedback && (result.Tree.Received != result.Evidence.Received || result.Tree.Generation != 4 ||
+				len(result.Tree.Items) != 2 || result.Tree.Items[1].Identifier != "next") {
+				t.Fatal("tree did not come from the verified read")
+			}
+			// The previous result may inform planning but cannot authorize the next tap.
+			reply(time.Now(), linkcore.ControlNode{Identifier: "elsewhere"})
+			_, err = c.execute(ctx, rpcRequest{Method: "tap", Params: []byte(`{"identifier":"next"}`)})
+			if err != errMissing || len(c.actions) != 1 || (<-c.actions).Action != "tree" {
+				t.Fatal("stale target admitted", err)
+			}
+		})
+	}
+}

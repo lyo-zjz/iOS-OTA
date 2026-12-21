@@ -183,6 +183,9 @@ func (l *liveFeed) run(ctx context.Context) {
 	defer l.stable.Store(nil)
 	defer ticker.Stop()
 	loop := liveLoop{liveFeed: l, done: make(chan livePass, 1)}
+	if l.settledOnly && ctx.Err() == nil {
+		loop.sample(time.Now())
+	}
 	for ctx.Err() == nil {
 		select {
 		case <-ctx.Done():
@@ -193,6 +196,15 @@ func (l *liveFeed) run(ctx context.Context) {
 			loop.complete(pass)
 		}
 	}
+}
+
+// For feedback, use the first unchanged sample to start OCR. The remaining
+// quiet time can run concurrently with recognition, never with publication.
+func (p *liveLoop) recognitionDue(now time.Time) bool {
+	if p.settledOnly {
+		return now.Sub(p.changed) >= liveInterval
+	}
+	return now.Sub(p.changed) >= quietPeriod
 }
 
 func (p *liveLoop) sample(now time.Time) {
@@ -207,7 +219,7 @@ func (p *liveLoop) sample(now time.Time) {
 		seq = p.last.Frame
 		// A quiet screen can stop producing pictures. Resample it when the
 		// settled read becomes due, even if only a sender report arrived.
-		if !p.busy && !p.needsWorker && p.stable.Load() == nil && !now.Before(p.next) && now.Sub(p.changed) >= quietPeriod {
+		if !p.busy && !p.needsWorker && p.stable.Load() == nil && !now.Before(p.next) && p.recognitionDue(now) {
 			seq = 0
 		}
 	}
@@ -248,7 +260,8 @@ func (p *liveLoop) sample(now time.Time) {
 	if s == nil {
 		return
 	}
-	moving := now.Sub(p.changed) < quietPeriod
+	moving := !p.recognitionDue(now)
+	quietAt := p.changed.Add(quietPeriod)
 	target := p.target.Load()
 	band := fullScreen
 	recheck := false
@@ -301,6 +314,13 @@ func (p *liveLoop) sample(now time.Time) {
 			err = worker.read(&frame, band, moving && !recheck)
 		}
 		frame.release()
+		if remaining := time.Until(quietAt); p.settledOnly && err == nil && remaining > 0 {
+			select {
+			case <-p.stopped:
+				return
+			case <-time.After(remaining):
+			}
+		}
 		done <- livePass{screen: &frame.screen, band: band, moving: moving, recheck: recheck, target: target, err: err}
 	}()
 }
@@ -447,6 +467,11 @@ func (p *liveLoop) complete(pass livePass) {
 	current.screen.Revision = p.settled.Add(1)
 	current.screen.settledAt = time.Now()
 	p.base = &current.screen
+	if p.settledOnly {
+		// A verified transition ends this read's cooldown. A new transition
+		// must establish its own quiet period before publication.
+		p.next = time.Time{}
+	}
 	p.stable.Store(p.base)
 	p.notify(screenUpdate{Phase: "settled", observation: p.base})
 }

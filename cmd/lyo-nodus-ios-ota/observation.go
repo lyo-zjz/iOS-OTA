@@ -237,7 +237,7 @@ func (c *controller) waitForObservation(ctx context.Context, q selector, limit t
 	return ctx.Err() == nil
 }
 
-func (c *controller) wait(ctx context.Context, q selector, after time.Time, timeout time.Duration) (*observation, error) {
+func (c *controller) wait(ctx context.Context, q selector, after time.Time, timeout time.Duration) (*observation, element, error) {
 	ctx, stop := context.WithTimeout(ctx, timeout)
 	defer stop()
 	for {
@@ -246,22 +246,21 @@ func (c *controller) wait(ctx context.Context, q selector, after time.Time, time
 			if c.waitForObservation(ctx, q, 80*time.Millisecond) {
 				continue
 			}
-			return nil, errTimeout
+			return nil, element{}, errTimeout
 		}
 		if err != nil {
-			return nil, err
+			return nil, element{}, err
 		}
 		el, err := o.unique(q)
 		if err == nil && c.unchanged(o, el.Bounds) {
-			o.Items = []element{el}
-			return o, nil
+			return o, el, nil
 		}
 		if err == errAmbiguous {
-			return nil, err
+			return nil, element{}, err
 		}
 		after = o.Received
 		if !c.waitForObservation(ctx, q, 120*time.Millisecond) {
-			return nil, errTimeout
+			return nil, element{}, errTimeout
 		}
 	}
 }

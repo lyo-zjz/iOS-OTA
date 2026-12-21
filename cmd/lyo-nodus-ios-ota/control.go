@@ -42,7 +42,7 @@ func parseControl(args []string) (controlOptions, error) {
 	f.BoolVar(&o.watch, "watch", false, "report changes to on-screen text until the session ends")
 	f.BoolVar(&o.live, "live", false, "observe screen changes while accepting interactive commands")
 	f.BoolVar(&o.localExecution, "local-execution", false, "let this Mac locate, open or adjust a visible control in --live")
-	f.StringVar(&o.feedback, "feedback", "", "return the next settled view with each live action (text or image)")
+	f.StringVar(&o.feedback, "feedback", "", "return live feedback (text or image) or the verified native tree (tree)")
 	if err := f.Parse(args); err != nil {
 		return o, err
 	}
@@ -63,10 +63,14 @@ func parseControl(args []string) (controlOptions, error) {
 			o.feedback = "text"
 		}
 	}
-	if o.feedback != "" && (!o.live || (o.feedback != "text" && o.feedback != "image")) {
+	if o.feedback == "tree" {
+		if !o.native {
+			return o, errors.New("use --feedback tree with --native")
+		}
+	} else if o.feedback != "" && (!o.live || (o.feedback != "text" && o.feedback != "image")) {
 		return o, errors.New("use --feedback text or --feedback image with --live")
 	}
-	if o.feedback != "" && (o.keyboard || o.clipboard) {
+	if o.live && o.feedback != "" && (o.keyboard || o.clipboard) {
 		return o, errors.New("live feedback uses the iPhone keyboard without --keyboard or --clipboard")
 	}
 	modes := 0
@@ -165,6 +169,7 @@ func control(args []string) error {
 // Exactly one consumer owns commands. The video reader never waits on
 // recognition, stdin, the user's stdout or a verification timer.
 type controller struct {
+	treeFeedback   bool
 	live           *liveFeed
 	localExecution bool
 	feedback       string
@@ -255,12 +260,13 @@ func runControl(parent context.Context, o controlOptions, input io.Reader, outpu
 	defer cancel()
 	c := &controller{
 		keyboard: o.keyboard, clipboard: o.clipboard, native: o.native,
-		feedback: o.feedback, localExecution: o.localExecution,
+		treeFeedback: o.feedback == "tree", localExecution: o.localExecution,
 		abort: cancel, ready: make(chan struct{}),
 		actions: make(chan linkcore.VideoAction), receipts: make(chan linkcore.Response, 1),
 	}
 	defer c.display.close()
-	if c.feedback != "" {
+	if o.live && o.feedback != "" {
+		c.feedback = o.feedback
 		c.frames = make(chan struct{}, 1)
 	}
 	if o.audio {

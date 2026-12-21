@@ -197,12 +197,7 @@ func (c *controller) launch(ctx context.Context, raw []byte) (any, error) {
 			o := nativeItems(current.Tree, observation{Generation: c.generation, Width: int(current.Tree.Width), Height: int(current.Tree.Height)})
 			target, err := o.unique(*p.Expect)
 			if err == nil && !target.Secure {
-				o.Items = []element{target}
-				result.Outcome = "done"
-				result.Evidence = o
-				result.Verified = true
-				result.Reason = ""
-				return result, nil
+				return c.verified(result, o, target), nil
 			}
 			if err == errAmbiguous {
 				result.Reason = err.Error()

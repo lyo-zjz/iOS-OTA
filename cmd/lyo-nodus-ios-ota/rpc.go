@@ -118,6 +118,9 @@ func (c *controller) serve(ctx context.Context, in io.Reader, out *json.Encoder)
 		params["mode"] = "live"
 	case c.native:
 		params["mode"] = "native"
+		if c.treeFeedback {
+			params["feedback"] = "tree"
+		}
 	}
 	if c.feedback != "" {
 		params["feedback"] = c.feedback
@@ -360,7 +363,12 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 			if err != nil {
 				return nil, err
 			}
-			return c.wait(ctx, p.selector, time.Time{}, timeout)
+			o, match, err := c.wait(ctx, p.selector, time.Time{}, timeout)
+			if err != nil {
+				return nil, err
+			}
+			o.Items = []element{match}
+			return o, nil
 		}
 		o, err := c.query(ctx, p.selector, time.Time{})
 		if err != nil {
@@ -440,6 +448,7 @@ type actionResult struct {
 	Sent       *bool                  `json:"sent"`
 	Verified   bool                   `json:"verified"`
 	Reason     string                 `json:"reason,omitempty"`
+	Tree       *observation           `json:"tree,omitempty"`
 	Evidence   *observation           `json:"evidence,omitempty"`
 	Receipt    *linkcore.SwipeReceipt `json:"receipt,omitempty"`
 }
@@ -631,12 +640,22 @@ func (c *controller) verify(ctx context.Context, result actionResult, expect *se
 		result.Outcome = "sent"
 		return result
 	}
-	observed, err := c.wait(ctx, *expect, at, timeout)
+	observed, match, err := c.wait(ctx, *expect, at, timeout)
 	if err != nil {
 		result.Reason = err.Error()
 		return result
 	}
-	result.Outcome, result.Verified, result.Evidence = "done", true, observed
+	return c.verified(result, observed, match)
+}
+
+// Both outputs describe one post-action read. Neither may authorize a future gesture.
+func (c *controller) verified(result actionResult, observed *observation, match element) actionResult {
+	if c.treeFeedback && observed.Source == "accessibility" {
+		tree := *observed
+		result.Tree = &tree
+	}
+	observed.Items = []element{match}
+	result.Outcome, result.Verified, result.Evidence, result.Reason = "done", true, observed, ""
 	return result
 }
 
