@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.22.0 · 2026-12-16
+Revision 2.24.0 · 2026-12-21
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -53,6 +53,23 @@ cellular, leave the bridge idle for more than 30 minutes, then repeat the
 check. Record only the session ID, generation, losses, elapsed time and
 successful results. A cellular-only cold connection is a different experiment.
 Keep the other Mac online when upgrading a daemon.
+
+## Choosing a fast observation path
+
+For a visible task, keep one Live session with feedback open. A verified
+response can contain both the match and the next settled view. Read again
+only when the view is missing, stale or insufficient. Local Execution can
+finish one bounded navigation goal in that session. The Mac overlaps text
+recognition with the end of the quiet interval but checks the most recent
+screen again before publishing the result.
+
+When a control identifier suffices and video is unnecessary, keep a Native
+session open. The same connection can return the verified control tree
+and capture a single picture on request. This route uses remote accessibility,
+Universal HID and the screenshot service. It does not use XCTest or negotiate
+DisplayService. Neither route can infer an action's outcome from dispatch.
+
+See the [iOS OTA skill](../skills/ios-ota/SKILL.md) for the agent workflow.
 
 ## Mac command loop
 
@@ -708,6 +725,17 @@ for the disposable test screen.
 {"jsonrpc":"2.0","id":2,"method":"tap","params":{"identifier":"first","expect":{"label":"First 1"}}}
 {"jsonrpc":"2.0","id":3,"method":"stop"}
 ~~~
+
+### Reuse the verified tree
+
+With `control --native --feedback tree`, the ready message names the feedback
+format. Request the first tree with `read`. When an action with a native
+`expect` succeeds, `result.evidence` contains its unique match and `result.tree`
+contains the tree that proved it, including the same generation and receipt
+time. Launch also requires the expected foreground process. A missing match,
+ambiguous result, stale read or uncertain receipt cannot supply a verified
+tree. A plain read, find or wait keeps its usual shape. No image is requested
+by this option. A later named action always resolves its target again.
 
 ### One image without display sharing
 

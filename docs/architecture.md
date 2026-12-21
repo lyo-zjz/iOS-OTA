@@ -1,10 +1,31 @@
 # iOS OTA Architecture
 
-Document revision: `2.19.0`
+Document revision: `2.20.0`
 
-Revised: `2026-12-19`
+Revised: `2026-12-21`
 
 ## Control
+
+### Control 2.24.0 observation and verification
+
+The Mac client can reduce time spent waiting for verified results without a
+new daemon command, a phone installation or any change to the stream codec.
+All input still uses the existing exclusive lease and a single dispatch.
+
+* Native accepts `--feedback tree`. A successful native expectation returns
+  the unique matching element as evidence and the full control tree from
+  that same observation. It needs no second request to plan the next step.
+  Future named actions still resolve against the current foreground app.
+  Read the tree on demand. Request an image separately only when necessary.
+* Live feedback and Local Execution can start recognition while the display
+  finishes settling. Publish only after the full quiet interval and a check
+  of the newest pixels, generation and focus. A change during recognition
+  invalidates that work. Keep one worker and the existing motion preview
+  budget. Unverified swipes keep the additional settling check.
+* The [iOS OTA skill](../skills/ios-ota/SKILL.md) teaches the same protocol to
+  Codex, Claude and Gemini on a paired Mac. It does not own credentials,
+  start a provider session, or grant the agent permission to operate a phone.
+
 
 Control 2.22.0 exposes Live, Native and Local Execution. Local Execution
 (`local-execution`) runs in the existing Go Control client on the paired Mac.
