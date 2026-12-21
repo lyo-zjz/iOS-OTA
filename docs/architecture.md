@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.21.0`
+Document revision: `2.21.1`
 
 Revised: `2026-12-21`
 
@@ -14,6 +14,13 @@ as a stream of linked JSON-RPC requests. The first complete request can
 execute while the planner is still producing the next one. The client
 does not call a model, store a route on the phone or dispatch raw input
 batches. The daemon, phone transport and existing gesture timing are unchanged.
+
+On a Local Execution tap, the first changed frame received after its
+acknowledged release can start one recognition pass immediately. The
+full quiet interval and a check of current pixels still gate publication.
+If the screen keeps moving, discard the early result. The first attempt
+does not impose the moving-preview cooldown on the final settled read.
+Swipes retain their additional stability check. No input is speculative.
 
 Each input requires a unique usable row below the current heading. After
 release, a newer settled screen must show that label above the former
