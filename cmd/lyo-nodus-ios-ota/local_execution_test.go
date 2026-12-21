@@ -43,7 +43,7 @@ func TestLocalExecutionMode(t *testing.T) {
 				Goals []string
 			}
 		}
-		if err := json.Unmarshal(buf.Bytes(), &ready); err != nil || ready.Params.Mode != name || (len(ready.Params.Goals) == 3) != c.localExecution {
+		if err := json.Unmarshal(buf.Bytes(), &ready); err != nil || ready.Params.Mode != name || (len(ready.Params.Goals) == 4) != c.localExecution {
 			t.Fatal(buf.String(), err)
 		}
 		if !c.localExecution {

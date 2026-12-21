@@ -9,6 +9,7 @@ import (
 	"io"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -16,10 +17,11 @@ import (
 )
 
 type rpcRequest struct {
-	Version string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id"`
-	Method  string          `json:"method"`
-	Params  json.RawMessage `json:"params,omitempty"`
+	previous *navigationLink
+	Version  string          `json:"jsonrpc"`
+	ID       json.RawMessage `json:"id"`
+	Method   string          `json:"method"`
+	Params   json.RawMessage `json:"params,omitempty"`
 }
 
 type rpcError struct {
@@ -113,7 +115,7 @@ func (c *controller) serve(ctx context.Context, in io.Reader, out *json.Encoder)
 	switch {
 	case c.localExecution:
 		params["mode"] = "local-execution"
-		params["goals"] = []string{"locate", "open", "adjust"}
+		params["goals"] = []string{"locate", "open", "adjust", "navigate"}
 	case c.live != nil:
 		params["mode"] = "live"
 	case c.native:
@@ -140,7 +142,14 @@ func (c *controller) serve(ctx context.Context, in io.Reader, out *json.Encoder)
 	// goal that is waiting on a new picture. The reader never sends input.
 	work, interrupt := context.WithCancel(ctx)
 	defer interrupt()
-	lines := make(chan []byte)
+	// Keep reading linked navigation segments while a gesture is in flight.
+	// A stop or EOF behind them must cancel the owner before another dispatch.
+	var inFlight atomic.Int32
+	window := 0
+	if c.localExecution {
+		window = maxRoute
+	}
+	lines := make(chan []byte, window)
 	readErr := make(chan error, 1)
 	go func() {
 		defer close(lines)
@@ -156,9 +165,25 @@ func (c *controller) serve(ctx context.Context, in io.Reader, out *json.Encoder)
 			}
 			if c.localExecution {
 				var req rpcRequest
-				if json.Unmarshal(line, &req) == nil && req.Method == "stop" {
+				_ = json.Unmarshal(line, &req)
+				if req.Method == "stop" {
 					interrupt()
+				} else if inFlight.Load() != 0 {
+					// Only linked decisions can arrive ahead of a reply.
+					// The owner validates the exact ID, schema and prior outcome.
+					var link struct {
+						After json.RawMessage `json:"after"`
+					}
+					if req.Method != "navigate" || json.Unmarshal(req.Params, &link) != nil || len(link.After) == 0 {
+						readErr <- errors.New("unlinked_request")
+						return
+					}
 				}
+				if len(lines) == cap(lines) {
+					readErr <- errors.New("control_queue_full")
+					return
+				}
+				inFlight.Add(1)
 			}
 			select {
 			case lines <- bytes.Clone(line):
@@ -186,6 +211,9 @@ func (c *controller) serve(ctx context.Context, in io.Reader, out *json.Encoder)
 			}
 			count++
 			reply, end := c.dispatch(work, line, seen)
+			if c.localExecution {
+				inFlight.Add(-1)
+			}
 			if err := out.Encode(reply); err != nil {
 				return err
 			}
@@ -201,7 +229,9 @@ var errMethod = errors.New("method_not_found")
 
 func (c *controller) dispatch(ctx context.Context, line []byte, seen map[string]bool) (rpcReply, bool) {
 	reply := rpcReply{Version: "2.0"}
-	var req rpcRequest
+	// Even an invalid request consumes the single-use continuation.
+	req := rpcRequest{previous: c.continuation}
+	c.continuation = nil
 	if !utf8.Valid(line) || !json.Valid(line) {
 		reply.Error = notSent(-32700, "parse_error")
 		return reply, false
@@ -280,7 +310,7 @@ func (c *controller) execute(ctx context.Context, r rpcRequest) (any, error) {
 		return nil, errStale
 	}
 	switch r.Method {
-	case "locate", "open", "adjust":
+	case "locate", "open", "adjust", "navigate":
 		if !c.localExecution || c.live == nil || c.feedback == "" {
 			return nil, errMethod
 		}

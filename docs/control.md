@@ -168,7 +168,8 @@ Both `max_swipes` (when scrolling) and `max_steps` default to 6 and allow
 100–60000. Each release gives the next observation up to five seconds.
 The session deadline takes precedence. Keep stdin open until
 the reply. A stop request, input closure, loss of the session or a timeout
-ends work. Send only one request at a time. No gesture is retried or
+ends work. Wait for the reply before the next request, except for linked
+navigation segments. No gesture is retried or
 continued on a new connection.
 
 Inspect `verified` and `outcome`, plus `reason` on a stop. `swipes` and
@@ -235,6 +236,18 @@ including the initial heading. The first request owns the whole time budget
 extend it. A changed revision, intervening request or failed step invalidates
 the continuation. Send `stop` to cancel, or close input. Cancellation cannot
 undo a dispatched touch.
+
+#### Measure the navigation loop
+
+After building, run `python3 testing/measure_navigation.py --trials 6`. Pass
+`--baseline /absolute/path/to/earlier/client` to use that client for the six
+independent `open` requests. The other two runs use the current build. The
+script alternates test order and measures through the final verified reply.
+It uses a private test socket, HEVC frames, real Mac text recognition and
+a simulated 65 ms tap. The next menu is drawn only after the right row is
+selected and its vertical position alternates. In streamed mode the next
+decision arrives during the preceding tap. Measurements exclude startup,
+actual phone transport, animation and model latency. No device is contacted.
 
 ## Feedback for agents
 

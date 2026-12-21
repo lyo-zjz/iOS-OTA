@@ -6,7 +6,6 @@ import (
 	"math"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/zjz-connect/ios-ota/internal/linkcore"
 )
@@ -100,15 +99,9 @@ func (j *localExecution) openRow(ctx context.Context, target element, expect sel
 		if err != errMissing {
 			return match, err
 		}
-		s := j.c.live.settledSample(ctx, j.screen.Revision, j.release, 0, j.release.Add(5*time.Second))
-		if s == nil {
-			return element{}, errTimeout
+		if err := j.advance(ctx, 0); err != nil {
+			return element{}, err
 		}
-		s.release()
-		if !j.screen.sameSurface(&s.screen) {
-			return element{}, errStale
-		}
-		j.screen = &s.screen
 	}
 }
 

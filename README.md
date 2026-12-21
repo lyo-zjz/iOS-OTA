@@ -35,6 +35,7 @@ After [setup](#setup), start an interactive session. Send one request at a time 
 | `locate` | Finds one exact label in the list and stops without tapping it. |
 | `open` | Finds the row, taps once and checks for a new destination label specified by `expect`. |
 | `adjust` | Reads a label such as `Size 2` and checks that each tap changes the value by one unit toward the goal. |
+| [`navigate`](docs/control.md#batch-and-streaming-navigation) | Follows a known menu path, verifying each new heading. Accepts a batch or streamed decisions. |
 
 For example, on the **Select Region** screen, find **Canada** without changing the region. Check that the heading is unique in `ready.params.view` or the latest `read` result. Replace `3` with the revision from that view and send this JSON-RPC request as one line.
 
@@ -229,7 +230,7 @@ a diagnostic sampler just to open an app.
 | [Native](docs/control.md#independent-native-control) | `--native` | 按辅助功能标识符或标签查找控件，可用角色进一步筛选，无需开启视频。 |
 | [Local Execution](#local-execution) | `--live --local-execution` | Agent 给出目标，Mac 每操作一步就用新画面核验，完成或停止后统一返回结果。 |
 
-在 [Local Execution 示例](#local-execution) 中，`locate` 会沿列表向下查找 Canada，最多滑动五次。找到后就停下，不更改地区。使用 `open` 时，Mac 会点按目标一次，并核对新页面是否出现指定文字。`adjust` 适用于带整数读数的控件，每次只调整一个单位，再核对新值。
+在 [Local Execution 示例](#local-execution) 中，`locate` 会沿列表向下查找 Canada，最多滑动五次。找到后就停下，不更改地区。使用 `open` 时，Mac 会点按目标一次，并核对新页面是否出现指定文字。`adjust` 适用于带整数读数的控件，每次只调整一个单位，再核对新值。使用 [`navigate`](docs/control.md#batch-and-streaming-navigation) 可以一次提交已知菜单路径，也可以分段传入。Mac 逐页确认标题后再进入下一级。
 
 请求中的 `revision` 取自最近一次返回的画面，`anchor` 填当前页面上唯一可见的标题。遇到重名、标题移动、列表不再前进或达到上限时，Mac 会停止。先检查 `result.verified`，回执不明时重新读屏，避免重复操作。
 

@@ -63,6 +63,7 @@ func usableLabel(el element) bool {
 }
 
 type goalResult struct {
+	Completed  int           `json:"completed,omitempty"`
 	Outcome    string        `json:"outcome"`
 	Sent       *bool         `json:"sent"`
 	Verified   bool          `json:"verified"`
@@ -89,6 +90,8 @@ func (c *controller) runGoal(ctx context.Context, r rpcRequest) (any, error) {
 	started := time.Now()
 	var job localExecution
 	job.c = c
+	old := c.presented
+	var route navigation
 	var run func(context.Context, *localExecution) (element, error)
 	switch r.Method {
 	case "locate", "open":
@@ -97,6 +100,14 @@ func (c *controller) runGoal(ctx context.Context, r rpcRequest) (any, error) {
 			return nil, errParams
 		}
 		job.page, run = p.goalPage, p.run
+	case "navigate":
+		if err := route.parse(r); err != nil {
+			return nil, err
+		}
+		if route.previous != nil {
+			old = route.previous.screen
+		}
+		job.page, run = route.goalPage, route.run
 	case "adjust":
 		var p adjustGoal
 		if !strictObject(r.Params, &p) || !p.valid() {
@@ -113,12 +124,18 @@ func (c *controller) runGoal(ctx context.Context, r rpcRequest) (any, error) {
 	if c.live.focus.Load() != nil {
 		return nil, errors.New("full_view_required")
 	}
-	old := c.presented
 	if old == nil || old.Revision != job.page.Revision {
 		return nil, errStale
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, budget)
+	deadline := started.Add(budget)
+	if route.previous != nil {
+		deadline = route.previous.deadline
+		if !time.Now().Before(deadline) {
+			return nil, errTimeout
+		}
+	}
+	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	job.screen, err = c.live.current(ctx)
 	if err != nil {
@@ -135,6 +152,9 @@ func (c *controller) runGoal(ctx context.Context, r rpcRequest) (any, error) {
 	}
 	job.heading = title
 	if old.Revision != job.screen.Revision {
+		if route.previous != nil {
+			return nil, errStale
+		}
 		region, different := changes(old, job.screen)
 		if different && region.bottom > title.Bounds[1] {
 			return nil, errStale
@@ -160,8 +180,14 @@ func (c *controller) runGoal(ctx context.Context, r rpcRequest) (any, error) {
 	}
 	// Never encode intermediate frames. A failed final lookup does not
 	// invalidate a dispatch receipt or authorize another touch.
-	if ctx.Err() == nil && result.Outcome != "unknown" {
-		if s, e := c.live.checkedSample(job.release); e == nil {
+	if result.Verified && route.More {
+		key, _ := requestKey(r.ID)
+		c.continuation = &navigationLink{key: key, screen: job.screen, visited: route.visited, deadline: deadline}
+	} else if ctx.Err() == nil && result.Outcome != "unknown" {
+		if c.feedback == "text" && c.live.sameFrame(job.screen) {
+			result.View = job.screen.textView()
+			c.presented = job.screen
+		} else if s, e := c.live.checkedSample(job.release); e == nil {
 			if s.screen.Revision == job.screen.Revision {
 				result.View = s.feedbackView(c.feedback)
 				if result.View != nil {
@@ -202,8 +228,10 @@ func (j *localExecution) act(ctx context.Context, action linkcore.VideoAction) e
 		return errParams
 	}
 	prev := j.screen
-	if err := j.c.checkRevision(&prev.Revision, action.Point); err != nil {
-		return err
+	if !j.c.live.sameFrame(prev) {
+		if err := j.c.checkRevision(&prev.Revision, action.Point); err != nil {
+			return err
+		}
 	}
 	start := time.Now()
 	r, err := j.c.send(ctx, action, nil, 0)
@@ -223,8 +251,36 @@ func (j *localExecution) act(ctx context.Context, action linkcore.VideoAction) e
 		hold = visionInterval
 	} else {
 		j.result.Taps++
+		released := j.release
+		j.c.live.tapRelease.Store(&released)
+		defer j.c.live.tapRelease.Store(nil)
+		// The decoder may have received the first eligible picture just
+		// before the command loop picked up the release receipt.
+		select {
+		case j.c.tapFrames <- struct{}{}:
+		default:
+		}
 	}
 	j.result.Outcome = "unknown"
+	return j.advance(ctx, hold)
+}
+
+// Reuse only a previously checked, full-screen observation from this goal.
+// Newer frames still take the full pixel comparison path.
+func (l *liveFeed) sameFrame(o *observation) bool {
+	v := l.display
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	current := l.stable.Load()
+	return current != nil && o.Revision != 0 && current.Revision == o.Revision &&
+		o.Generation == l.generation && current.Generation == l.generation &&
+		o.focus == nil && current.focus == nil && l.focus.Load() == nil &&
+		v.decoder != nil && v.width == o.Width && v.height == o.Height &&
+		o.Frame == v.last.Sequence && o.Received.Equal(v.last.ReceivedAt) && o.fresh()
+}
+
+func (j *localExecution) advance(ctx context.Context, hold time.Duration) error {
+	prev := j.screen
 	s := j.c.live.settledSample(ctx, prev.Revision, j.release, hold, j.release.Add(5*time.Second))
 	if s == nil {
 		return errTimeout

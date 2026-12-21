@@ -30,6 +30,8 @@ type liveFeed struct {
 	stable      atomic.Pointer[observation]
 	focus       atomic.Pointer[controlFocus]
 	spelling    atomic.Bool
+	tapRelease  atomic.Pointer[time.Time]
+	tapFrames   <-chan struct{}
 	target      atomic.Pointer[selector]
 
 	sampled, full, regional           atomic.Uint64
@@ -39,7 +41,7 @@ type liveFeed struct {
 func (c *controller) startLive(ctx context.Context, readOnly bool, worker *visionWorker) {
 	c.live = &liveFeed{
 		display: &c.display, generation: c.generation, worker: worker, readOnly: readOnly, settledOnly: c.feedback != "",
-		updates: make(chan screenUpdate, 1), stopped: make(chan struct{}),
+		updates: make(chan screenUpdate, 1), stopped: make(chan struct{}), tapFrames: c.tapFrames,
 	}
 	c.live.initialCPU, _, _ = c.live.usage()
 	go c.live.run(ctx)
@@ -192,6 +194,10 @@ func (l *liveFeed) run(ctx context.Context) {
 			return
 		case <-ticker.C:
 			loop.sample(time.Now())
+		case <-l.tapFrames:
+			if l.tapRelease.Load() != nil {
+				loop.sample(time.Now())
+			}
 		case pass := <-loop.done:
 			loop.complete(pass)
 		}
@@ -205,6 +211,16 @@ func (p *liveLoop) recognitionDue(now time.Time) bool {
 		return now.Sub(p.changed) >= liveInterval
 	}
 	return now.Sub(p.changed) >= quietPeriod
+}
+
+// Consume at most one early read per acknowledged local tap. A sender
+// report, pre-release frame or unchanged screen cannot claim this slot.
+func (p *liveLoop) earlyRead(now, received time.Time) bool {
+	if !p.settledOnly || !p.changed.Equal(now) {
+		return false
+	}
+	at := p.tapRelease.Load()
+	return at != nil && received.After(*at) && p.tapRelease.CompareAndSwap(at, nil)
 }
 
 func (p *liveLoop) sample(now time.Time) {
@@ -260,7 +276,8 @@ func (p *liveLoop) sample(now time.Time) {
 	if s == nil {
 		return
 	}
-	moving := !p.recognitionDue(now)
+	early := p.earlyRead(now, s.screen.Received)
+	moving := !early && !p.recognitionDue(now)
 	quietAt := p.changed.Add(quietPeriod)
 	target := p.target.Load()
 	band := fullScreen
@@ -299,6 +316,9 @@ func (p *liveLoop) sample(now time.Time) {
 		p.regional.Add(1)
 	}
 	p.next = now.Add(visionInterval)
+	if early {
+		p.next = quietAt
+	}
 	p.check = nil
 	p.travel = 0
 	p.busy = true

@@ -41,7 +41,7 @@ func parseControl(args []string) (controlOptions, error) {
 	f.BoolVar(&o.read, "read", false, "read the screen once using Vision on the Mac")
 	f.BoolVar(&o.watch, "watch", false, "report changes to on-screen text until the session ends")
 	f.BoolVar(&o.live, "live", false, "observe screen changes while accepting interactive commands")
-	f.BoolVar(&o.localExecution, "local-execution", false, "let this Mac locate, open or adjust a visible control in --live")
+	f.BoolVar(&o.localExecution, "local-execution", false, "let this Mac locate, open, navigate or adjust in --live")
 	f.StringVar(&o.feedback, "feedback", "", "return live feedback (text or image) or the verified native tree (tree)")
 	if err := f.Parse(args); err != nil {
 		return o, err
@@ -172,6 +172,7 @@ type controller struct {
 	treeFeedback   bool
 	live           *liveFeed
 	localExecution bool
+	continuation   *navigationLink
 	feedback       string
 	presented      *observation
 	keyboard       bool
@@ -184,6 +185,7 @@ type controller struct {
 	actions        chan linkcore.VideoAction
 	receipts       chan linkcore.Response
 	frames         chan struct{}
+	tapFrames      chan struct{}
 	ready          chan struct{}
 	abort          context.CancelFunc
 }
@@ -244,6 +246,11 @@ func (c *controller) consume(r linkcore.Response) error {
 		case c.frames <- struct{}{}:
 		default:
 		}
+		// Local decisions and the software keyboard never compete for a wakeup.
+		select {
+		case c.tapFrames <- struct{}{}:
+		default:
+		}
 	}
 	if r.Event == "video_gesture" || r.Event == "control_reply" {
 		select {
@@ -268,6 +275,9 @@ func runControl(parent context.Context, o controlOptions, input io.Reader, outpu
 	if o.live && o.feedback != "" {
 		c.feedback = o.feedback
 		c.frames = make(chan struct{}, 1)
+	}
+	if o.localExecution {
+		c.tapFrames = make(chan struct{}, 1)
 	}
 	if o.audio {
 		c.audio = openAudio(ctx, cancel)

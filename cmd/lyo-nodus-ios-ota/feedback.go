@@ -115,15 +115,18 @@ func (l *liveFeed) settledSample(ctx context.Context, before uint64, after time.
 
 func (s *imageSample) feedbackView(format string) *feedbackView {
 	o := &s.screen
-	view := &feedbackView{Revision: o.Revision, Frame: o.Frame, Received: o.Received}
 	if format == "image" {
 		data, err := s.scaledJPEG(960)
 		if err != nil {
 			return nil
 		}
-		view.JPEG = data
-		return view
+		return &feedbackView{Revision: o.Revision, Frame: o.Frame, Received: o.Received, JPEG: data}
 	}
+	return o.textView()
+}
+
+func (o *observation) textView() *feedbackView {
+	view := &feedbackView{Revision: o.Revision, Frame: o.Frame, Received: o.Received}
 	view.Items = make([][3]any, 0, len(o.Items))
 	for _, e := range o.Items {
 		if e.Secure || e.Disabled || e.Confidence < 0.5 || normalized(e.Text) == "" {
