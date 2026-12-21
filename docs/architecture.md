@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.20.0`
+Document revision: `2.20.1`
 
 Revised: `2026-12-21`
 
@@ -26,6 +26,86 @@ All input still uses the existing exclusive lease and a single dispatch.
   Codex, Claude and Gemini on a paired Mac. It does not own credentials,
   start a provider session, or grant the agent permission to operate a phone.
 
+### Control paths and measurements, 2026-12-21
+
+| Stage | iOS OTA Live with feedback | iOS OTA Native | Stardive on iPhone |
+| --- | --- | --- | --- |
+| Acquisition | DisplayService streams the screen | Remote accessibility reads the foreground tree. A separate request takes a PNG | An iCTRL UI test runner returns visible elements and optionally a JPEG |
+| Media | Phone negotiates HEVC or H.264. VideoToolbox decodes on Mac | No video decoder. Mac Vision can inspect an individual picture | The action loop can request the tree and image concurrently. Its observation does not need a video subscription |
+| Transport | Paired tunnel carries media and HID | Same paired tunnel, with the inspector and still reader reused inside the command loop | Loopback for local control. Remote speech and model requests still have their own latency |
+| Decisions | Current revision, recognized text or native selector. Local Execution can handle a bounded goal | Resolve each named target on a fresh tree | The phone can request actions from partial speech and consume streamed action lines |
+| Dispatch | Universal HID | Universal HID | XCTest input, with some stable-layout taps grouped |
+| Evidence | New settled picture after release, explicit expectation for verification | A successful native expectation can return the very tree that proved it | Observe again when the previous screen is no longer trustworthy |
+
+See the [Stardive reader](https://github.com/DanielOu1208/stardive/blob/9b6167355567ea8e61b223c3ab4e98c788dea256/Core/RunnerClient/Sources/RunnerClient/RunnerClient%2BPhoneControl.swift),
+[agent loop](https://github.com/DanielOu1208/stardive/blob/9b6167355567ea8e61b223c3ab4e98c788dea256/Core/AgentLoop/Sources/AgentLoop/AgentLoop.swift)
+and [tap changes](https://github.com/DanielOu1208/stardive/blob/9b6167355567ea8e61b223c3ab4e98c788dea256/vendor/VENDORED.md).
+The optional [iCTRL stream](https://github.com/OpenMinis/iCTRL/blob/bd053710b614963fe9dfd50862b596ec791bc7f6/iCTRLUITests/VideoStreamer.swift)
+repeatedly captures images and uses VideoToolbox to **encode** H.264.
+Stardive and iCTRL were inspected at source level. There was no timed
+head-to-head phone run.
+
+#### Decode cost
+
+A Mac mini ran the same synthetic portrait list through the production
+`video_decode` function. The fixture generated 1,440 frames at 1,328 × 2,896
+and 60 fps per codec with a 5 Mbit/s target and no frame reordering. For
+the H.264 variant the encoder and parameter-set reader used H.264 instead
+of HEVC. Three passes per codec alternated order. Each opened a new decoder
+and confirmed hardware acceleration. The warm samples exclude the first
+frame of each pass. The timer brackets only synchronous decode.
+
+| Codec | First frame median | Warm median | Warm p95 | Warm samples |
+| --- | ---: | ---: | ---: | ---: |
+| HEVC | 64.64 ms | 1.40 ms | 1.61 ms | 4,317 |
+| H.264 | 60.92 ms | 1.43 ms | 1.81 ms | 4,317 |
+
+#### End of observation and action verification
+
+The 30 fps synthetic `checkLocalExecutionVideo` scene ran in four blocks
+of nine trials, ordered old, new, new, old. Each trial used real decoding
+and text recognition. The initial timer starts after the list frames are
+available and ends with the first usable feedback. The goal timer starts
+with the open request and includes a simulated swipe, a tap and confirmation
+of the destination. Neither timer includes network, model decisions or
+actual phone animation time.
+
+| Median of 18 trials per client | 2.23.0 | 2.24.0 |
+| --- | ---: | ---: |
+| Initial feedback | 237 ms | 103 ms |
+| Open and verify | 896 ms | 743.5 ms |
+
+A separate 60 fps motion test found 35 of 35 passing labels. An isolated
+native protocol check verified exactly one preflight tree, one tap and one
+verification tree, with a changed target rejected on the next request.
+No extra read was required to supply the successful action's tree.
+
+On a paired iPhone the initial read attempt returned `tree_refused`.
+A later read-only Native session opened in 239 ms. Two 66-element reads
+took 698 and 887 ms. A third returned `tree_incomplete` after 492 ms.
+The client stopped without input. These observations show the cost and
+variability of the remote tree. They establish neither a phone speedup
+nor microphone coexistence. Measure foreground checks, snapshot transfer
+and device response separately before changing that path.
+
+#### Delivery
+
+[Source 905cf7d](https://github.com/lyo-zjz/iOS-OTA/commit/905cf7d9f9957ea0a96045dd3b73421e97ac44fe)
+passed [CI](https://github.com/lyo-zjz/iOS-OTA/actions/runs/50796713523),
+local tests, race detection, vet, 30 and 60 fps media and worker recovery.
+Chicago Garage returned the signed 11,736,432-byte Darwin arm64 artifact
+at SHA-256 `87f54ff9c8546e2f4693b8168242a91afcbb102b19c14466c271a489058f8e21`.
+Both Macs verified the delivered client, services and installed app readback.
+The active Mac mini 2.23.0 and MacBook Air 2.19.1 daemons kept their sessions.
+The Control wire format was unchanged.
+
+The [skill](../skills/ios-ota/SKILL.md) was installed in the user Agent Skills
+and Claude skill directories on both Macs. The managed Gemini profile on
+Mac mini also required its own configuration skills directory. Codex and
+Claude listed the skill on both Macs and Gemini listed it on Mac mini.
+These checks read native inventories without starting a model turn.
+
+### Earlier control revisions
 
 Control 2.22.0 exposes Live, Native and Local Execution. Local Execution
 (`local-execution`) runs in the existing Go Control client on the paired Mac.
