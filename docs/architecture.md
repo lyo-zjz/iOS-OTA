@@ -1,10 +1,40 @@
 # iOS OTA Architecture
 
-Document revision: `2.20.1`
+Document revision: `2.21.0`
 
 Revised: `2026-12-21`
 
 ## Control
+
+### Control 2.25.0 navigation
+
+The paired Mac accepts a bounded path of visible page names as one
+`navigate` goal in Live Local Execution. It can also accept the same path
+as a stream of linked JSON-RPC requests. The first complete request can
+execute while the planner is still producing the next one. The client
+does not call a model, store a route on the phone or dispatch raw input
+batches. The daemon, phone transport and existing gesture timing are unchanged.
+
+Each input requires a unique usable row below the current heading. After
+release, a newer settled screen must show that label above the former
+row as a heading in the top quarter. The old heading must have left its
+position. No speculative input is permitted. A highlight alone cannot advance
+navigation. Only the current display generation and full-screen focus qualify.
+
+The next decision uses the verified observation directly. Local goals can
+reuse a previously checked image for their final dispatch check or text
+feedback while its frame, time, size, generation, focus, freshness and
+settled revision remain current. New pixels require the normal visual check.
+Never reuse a sender report as evidence of a transition.
+
+Each successful nonterminal segment binds the next request to its ID,
+verified revision, visited page names and original deadline. One intervening
+request breaks the chain. Malformed input, stale context, timeout, cancellation
+and lost receipts cannot advance it. The client emits at most one final view
+for a successful path. It reports verified transitions separately from taps
+so a failed step cannot hide a partial execution. The [agent skill](../skills/ios-ota/SKILL.md)
+limits this mode to authorized navigation.
+
 
 ### Control 2.24.0 observation and verification
 

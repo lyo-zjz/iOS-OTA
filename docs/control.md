@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.24.0 · 2026-12-21
+Revision 2.25.0 · 2026-12-21
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -107,7 +107,7 @@ read can repeat. No verification error dispatches the operation again. Preserve 
 source and frame or observation time on each reading. Reject ambiguous targets
 and stale targets. Never include secure control values.
 
-Keep one input in flight. A dispatch receipt confirms only that input was sent.
+Keep one gesture in flight. Only linked navigation decisions can be queued. A dispatch receipt confirms only that input was sent.
 A requested postcondition must be observed after input on the same session.
 Distinguish inputs that never went out, sent actions awaiting verification,
 verified outcomes and uncertain outcomes. Never retry input on a dropped
@@ -190,6 +190,51 @@ source .build/build-env.sh
 GOWORK="$workspace_file" GOCACHE="$cache_directory/go-build" GOMODCACHE="$cache_directory/go-mod" \
   "$go_binary" test -run '^$' -bench '^BenchmarkLocalListDecision$' -benchmem ./cmd/lyo-nodus-ios-ota
 ~~~
+
+### Batch and streaming navigation
+
+Use `navigate` with `--live --local-execution` for a known path through
+visible menus. Each entry is both a visible row and the title of the page
+it opens. Choose this only for navigation. Do not use a path for submission,
+payment, account changes, permission prompts, deletion, or any action whose
+effect is unclear. OCR alone cannot classify the consequences of a label.
+
+For example, if the displayed heading is Settings and the first row and
+destination names are known, send one request with the current revision.
+
+~~~json
+{"jsonrpc":"2.0","id":41,"method":"navigate","params":{"revision":7,"anchor":"Settings","path":["General","About"]}}
+~~~
+
+The Mac resolves a unique row on each current screen. It verifies that a
+newer settled picture after release shows that label in the top quarter
+above its old row and the old heading has left its position. Only then can
+the next row be selected. Rows must already be visible. Use `open` for
+scrolling or a different postcondition. Use `locate` for discovery.
+
+Alternatively, stream decisions as complete JSON lines. The next line may
+arrive before the preceding reply. This is the only pipelined input form.
+Keep stdin open and collect each response by ID.
+
+~~~jsonl
+{"jsonrpc":"2.0","id":51,"method":"navigate","params":{"revision":7,"anchor":"Settings","path":["General"],"more":true}}
+{"jsonrpc":"2.0","id":52,"method":"navigate","params":{"after":51,"path":["About"]}}
+~~~
+
+A continuation must be the next request. Use the preceding ID in `after`
+and a fresh ID for the new request. Omit revision, anchor and timeout when
+continuing. A successful `more` segment returns the matched heading without
+an intermediate view. The last segment returns the current feedback view
+when available. `completed` counts confirmed pages in this segment, while
+`taps` counts acknowledged releases. Check each segment. On failure inspect
+the current page and never replay the path or an uncertain tap.
+
+The entire path permits one through eight transitions with no page repeated,
+including the initial heading. The first request owns the whole time budget
+(default 20 seconds, `timeout_ms` from 100 to 60000). A continuation cannot
+extend it. A changed revision, intervening request or failed step invalidates
+the continuation. Send `stop` to cancel, or close input. Cancellation cannot
+undo a dispatched touch.
 
 ## Feedback for agents
 
