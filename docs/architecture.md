@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.21.1`
+Document revision: `2.21.2`
 
 Revised: `2026-12-21`
 
@@ -42,6 +42,48 @@ for a successful path. It reports verified transitions separately from taps
 so a failed step cannot hide a partial execution. The [agent skill](../skills/ios-ota/SKILL.md)
 limits this mode to authorized navigation.
 
+
+#### Six-page comparison and delivery
+
+On 2026-12-21 both Macs ran the [menu fixture](control.md#measure-the-navigation-loop)
+six times per mode, alternating test order. Each trial enters the same six
+pages, with alternating target positions. Six independent 2.24.0 `open`
+goals serve as the baseline. The 2.25.0 client used either one `navigate`
+request or six linked decisions. In the stream each later decision arrived
+during the preceding tap. All 36 trials reached the final page.
+
+| Median elapsed milliseconds | Individual | Batch | Stream |
+| --- | ---: | ---: | ---: |
+| Mac mini | 1806.45 | 1511.65 | 1543.85 |
+| MacBook Air | 1324.45 | 1069.20 | 1075.05 |
+
+Each mode issued six verified taps. The batch reduced command requests and
+returned full views from six to one. Streaming kept six requests and returned
+one full view. Batch reply bytes fell about 83% on each host, excluding
+media, transport framing and setup. The measured time savings for batching
+were 16.3% and 19.3%. The fixture includes 65 ms per simulated tap, hardware
+HEVC decoding, recognition and verification. It excludes the initial view,
+worker startup, real phone and network delays, and model inference. A cold
+Mac mini run exceeded the original ten-second test listener deadline.
+The fixture now permits the worker's full preparation period before timing.
+
+For an estimate with one equally expensive planner decision per request,
+add six decision intervals to the individual result and one to the batch
+result. At one second per decision this projects about 68% and 72% less
+time. Actual planning cost, animation, changes of course and failed
+postconditions require separate measurement.
+
+[Source 85ab350](https://github.com/lyo-zjz/iOS-OTA/commit/85ab350f9822818cdba5952d538c0a58d03fc786)
+passed [CI](https://github.com/lyo-zjz/iOS-OTA/actions/runs/50800956737),
+local tests, race detection, vet, 30 and 60 fps media, worker recovery
+and an independent build from the Git archive. Chicago Garage returned
+the same signed 11,752,864-byte binary at SHA-256
+`f32f74b5e9151cf2824a411b8cc461c94b3e7ab23bee8e8249c178cf04d90750`.
+Both Macs installed the 2.25.0 client and retained the existing Mac mini
+2.23.0 and Air 2.19.1 daemon sessions. Both passed app readback and service
+checks. Codex and Claude discovered the updated skill on both Macs and
+the managed Gemini profile discovered it on Mac mini. No model turn or
+physical phone gesture was used to test this release.
 
 ### Control 2.24.0 observation and verification
 
