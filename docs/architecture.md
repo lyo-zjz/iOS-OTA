@@ -1,10 +1,23 @@
 # iOS OTA Architecture
 
-Document revision: `2.21.2`
+Document revision: `2.22.0`
 
-Revised: `2026-12-21`
+Revised: `2026-12-22`
 
 ## Control
+
+### Control 2.26.0 capture
+
+The Mac client selects the native request for ordinary Live. The existing
+native input owner opens one Instruments screenshot reader on demand.
+The client serializes screen requests and gesture receipts on that lease,
+pauses sampling during held input and checks the latest image before
+dispatch. A capture failure cannot authorize input or trigger screen
+sharing. Bound retained images to the current sample and in-flight reads.
+Reuse Live recognition, focus, feedback and revision checks. Report
+the picture source separately from the interaction mode. The explicit
+stream uses the existing display transport. Preserve compatible running
+daemons and active pairing sessions.
 
 ### Control 2.25.0 navigation
 

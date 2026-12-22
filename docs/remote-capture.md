@@ -1,7 +1,7 @@
 # Remote Capture
 
-Document revision: 2.4.1
-Revised: 2026-12-16
+Document revision: 2.5.0
+Revised: 2026-12-22
 Status: current iOS OTA capture contract
 
 The earlier preview preparation restriction is superseded by the activation
@@ -10,6 +10,12 @@ Historical preview evidence below retains the service names and versions used
 at each checkpoint; it is not an instruction to restore an older daemon.
 
 ## Scope and transport
+
+Live Control defaults to periodic Instruments pictures on the existing
+native input session. It opens no display or audio service. Explicit
+`--live --stream`, video previews, VNC and Web still share the display.
+Use [Live observation](control.md#live-observation) when the phone's
+microphone or camera must remain available.
 
 iOS OTA uses the pinned Link Core dependency on its existing authenticated
 Tailnet userspace tunnel. Screenshot, Universal HID, testmanagerd, CoreDevice appservice and

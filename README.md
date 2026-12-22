@@ -10,7 +10,9 @@
 
 ## Control modes
 
-[Control 2.22.0](docs/control.md) runs on the Mac. Choose one interactive session at a time.
+[Control 2.26.0](docs/control.md) runs on the Mac. Choose one interactive session at a time.
+Live uses periodic screenshots by default to keep the iPhone microphone available.
+Reserve `--live --stream` for continuous video while the camera and microphone are idle.
 
 | Mode | Flags | When to use it |
 | --- | --- | --- |
@@ -213,7 +215,7 @@ a diagnostic sampler just to open an app.
 
 **iOS OTA 让 Mac 跨网络控制已配对的 iPhone。** Mac 可以留在家里，iPhone 建立连接后可切到 5G。Agent 能读屏、操作并确认结果，也能复用这条连接安装已签名的 App、运行 XCTest 和查看性能数据。
 
-[查看真机演示](https://lyo-zjz.github.io/projects/ios-ota/) · [安装与配对](#setup) · [命令示例](#command-examples) · [Control 2.22.0](docs/control.md)
+[查看真机演示](https://lyo-zjz.github.io/projects/ios-ota/) · [安装与配对](#setup) · [命令示例](#command-examples) · [Control 2.26.0](docs/control.md)
 
 ### 虚拟定位
 
@@ -226,7 +228,7 @@ a diagnostic sampler just to open an app.
 
 | 模式 | 启动参数 | 适用场景 |
 | --- | --- | --- |
-| [Live](docs/control.md#live-observation) | `--live` | 持续接收画面，按最新一帧决定下一步操作。 |
+| [Live](docs/control.md#live-observation) | `--live` | 默认定期读取屏幕截图，保留 iPhone 麦克风。只在麦克风和相机空闲且需要连续视频时加 `--stream`。 |
 | [Native](docs/control.md#independent-native-control) | `--native` | 按辅助功能标识符或标签查找控件，可用角色进一步筛选，无需开启视频。 |
 | [Local Execution](#local-execution) | `--live --local-execution` | Agent 给出目标，Mac 每操作一步就用新画面核验，完成或停止后统一返回结果。 |
 

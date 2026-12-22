@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.25.0 · 2026-12-21
+Revision 2.26.0 · 2026-12-22
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -113,7 +113,7 @@ Distinguish inputs that never went out, sent actions awaiting verification,
 verified outcomes and uncertain outcomes. Never retry input on a dropped
 response or resume it on a new generation. End capture on stop, closure,
 duration expiry or session loss. Release held input before closing the inner
-services. Stop screen sharing before opening the microphone or camera.
+services. Keep microphone and camera workflows on the default Live source.
 
 ## Local Execution
 
@@ -397,6 +397,19 @@ layout requires a new decision. Keep submission separate and check the
 entire draft and destination first. Never type into protected fields.
 
 ## Live observation
+
+In Control 2.26.0, Live uses a single Instruments screenshot reader on the
+paired connection. It samples the screen without starting display sharing
+or an audio session. This applies with text or image feedback, Local
+Execution and ordinary screen updates. The ready message identifies the
+source in `params.capture` as `screenshots`. Use these pictures for navigation.
+Measure animation on the device. The image cadence depends on the link.
+
+Use `--live --stream` only when continuous video is specifically needed
+and the phone's microphone and camera are idle. This selects
+`capture: "display"`. System audio with Live requires that explicit choice.
+An unavailable picture stops or invalidates a read. Control never starts
+sharing the display to recover from an unavailable screenshot.
 
 Use `--live` to receive JSON-RPC `screen` notifications while the same process
 accepts commands. Keep standard input open. The phone's on-screen keyboard
@@ -929,8 +942,9 @@ or social account. An input test never authorizes live messaging.
 
 ### Display conflicts
 
-If iOS returns CoreDevice 9022, end camera or microphone use before
-starting a display operation. Direct native control remains separate.
+If iOS returns CoreDevice 9022 during screen sharing, leave the user's
+camera and microphone alone. Use ordinary Live or direct native control.
+Web, VNC, explicit streams and video capture still require display sharing.
 Display shutdown only targets this client's media identifiers and checks
 the current session list. Treat an uncertain stop as unconfirmed. A new
 view does not stop streams owned by another Mac.
