@@ -1,6 +1,6 @@
 # Control
 
-Revision 2.26.0 · 2026-12-22
+Revision 2.26.1 · 2026-12-22
 
 Control (`control`) runs on the paired Mac. Use it with an unlocked portrait iPhone
 on iOS 27 with Developer Mode and the developer image available. The Mac runs the
@@ -404,6 +404,13 @@ or an audio session. This applies with text or image feedback, Local
 Execution and ordinary screen updates. The ready message identifies the
 source in `params.capture` as `screenshots`. Use these pictures for navigation.
 Measure animation on the device. The image cadence depends on the link.
+
+Date each screenshot at receipt on the Mac. Before a coordinate gesture,
+read the screen again and check both the screen and the touch location
+against the current revision. Accept only an unchanged, fresh result.
+Input and captures use the same exclusive slot. A picture requested
+before a gesture cannot be delivered after that gesture's release.
+Allow one device screenshot deadline plus recognition for feedback.
 
 Use `--live --stream` only when continuous video is specifically needed
 and the phone's microphone and camera are idle. This selects

@@ -1,6 +1,6 @@
 # iOS OTA Architecture
 
-Document revision: `2.22.0`
+Document revision: `2.22.1`
 
 Revised: `2026-12-22`
 
@@ -18,6 +18,13 @@ Reuse Live recognition, focus, feedback and revision checks. Report
 the picture source separately from the interaction mode. The explicit
 stream uses the existing display transport. Preserve compatible running
 daemons and active pairing sessions.
+
+Control 2.26.1 timestamps received screenshots after transport. An
+Instruments read can take longer than a frame's permitted age on cellular.
+Keep the age limit for the current picture and compare it with the exact
+evidence acquired before waiting for the input slot. A sampler waiting on
+the device cannot extend an earlier read's authority. Coalesce requests
+and space idle reads from completion to bound cellular traffic.
 
 ### Control 2.25.0 navigation
 
