@@ -8,6 +8,14 @@ import (
 
 const feedbackWait = 1500 * time.Millisecond
 
+func (l *liveFeed) readingBudget() time.Duration {
+	if l.pictures {
+		// Instruments can spend up to six seconds delivering one PNG.
+		return 6*time.Second + feedbackWait
+	}
+	return feedbackWait
+}
+
 // Wait for a usable current reading without publishing it or encoding
 // a preview. A pending recognition can complete during this request.
 func (l *liveFeed) current(ctx context.Context) (*observation, error) {
@@ -15,7 +23,7 @@ func (l *liveFeed) current(ctx context.Context) (*observation, error) {
 }
 
 func (l *liveFeed) waitReading(ctx context.Context, revision uint64, after time.Time, accept func(*observation) bool) (*observation, error) {
-	wait, stop := context.WithTimeout(ctx, feedbackWait)
+	wait, stop := context.WithTimeout(ctx, l.readingBudget())
 	defer stop()
 	for wait.Err() == nil {
 		known := l.stable.Load()
@@ -52,9 +60,9 @@ func (c *controller) nextView(ctx context.Context, before uint64, after time.Tim
 }
 
 func (c *controller) settledView(ctx context.Context, before uint64, after time.Time, hold time.Duration) *feedbackView {
-	deadline := after.Add(feedbackWait)
+	deadline := after.Add(c.live.readingBudget())
 	if after.IsZero() {
-		deadline = time.Now().Add(feedbackWait)
+		deadline = time.Now().Add(c.live.readingBudget())
 	}
 	for {
 		s := c.live.settledSample(ctx, before, after, hold, deadline)

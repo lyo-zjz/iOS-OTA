@@ -109,6 +109,31 @@ func TestLivePicturesFailClosed(t *testing.T) {
 	}
 }
 
+func TestLivePictureAgeStartsAtReceipt(t *testing.T) {
+	c, ctx := pictureController(t)
+	r := pictureReply(t, color.White)
+	go func() {
+		<-c.actions
+		// Simulate a valid Instruments reply delivered past the frame TTL.
+		time.Sleep(2100 * time.Millisecond)
+		c.receipts <- r
+	}()
+	if err := c.refreshPicture(ctx); err != nil {
+		t.Fatal(err)
+	}
+	current, err := c.display.sample(c.generation)
+	if err != nil {
+		t.Fatal("newly delivered picture expired", err)
+	}
+	current.release()
+	if err := c.display.picture(r.ScreenshotPNG, time.Now().Add(-3*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.display.sample(c.generation); err != errStale {
+		t.Fatal("a stale picture remained actionable")
+	}
+}
+
 func TestLivePicturesHoldAndStop(t *testing.T) {
 	c, ctx := pictureController(t)
 	reply := pictureReply(t, color.White)

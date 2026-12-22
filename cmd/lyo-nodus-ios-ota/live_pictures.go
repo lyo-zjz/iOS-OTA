@@ -42,7 +42,6 @@ func (p *livePictures) release(wake bool) {
 }
 
 func (c *controller) refreshPicture(ctx context.Context) error {
-	at := time.Now().UTC()
 	r, err := c.requestControl(ctx, linkcore.VideoAction{Action: "screenshot"})
 	if err != nil {
 		return err
@@ -50,7 +49,7 @@ func (c *controller) refreshPicture(ctx context.Context) error {
 	if r.ImageBytes != len(r.ScreenshotPNG) || r.ImageBytes == 0 {
 		return errors.New("capture_invalid_image")
 	}
-	if err := c.display.picture(r.ScreenshotPNG, at); err != nil {
+	if err := c.display.picture(r.ScreenshotPNG, time.Now().UTC()); err != nil {
 		return err
 	}
 	c.notifyFrame()
@@ -62,14 +61,15 @@ func (c *controller) observePictures(ctx context.Context) {
 	defer close(p.done)
 	// Coalesce intermediate changes. Never queue captures behind input or
 	// issue a second request during a long press or continuous drag.
-	ticker := time.NewTicker(500 * time.Millisecond)
-	defer ticker.Stop()
+	const idle = 500 * time.Millisecond
+	timer := time.NewTimer(idle)
+	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-p.wake:
-		case <-ticker.C:
+		case <-timer.C:
 		}
 		if !p.reserve(ctx) {
 			return
@@ -83,6 +83,7 @@ func (c *controller) observePictures(ctx context.Context) {
 			c.abort()
 			return
 		}
+		timer.Reset(idle)
 	}
 }
 
@@ -120,7 +121,17 @@ func (c *controller) reservePicture(ctx context.Context, action linkcore.VideoAc
 	if point := action.Point; len(point) == 2 {
 		target = rect{point[0], point[1], 0, 0}
 	}
-	if !c.unchanged(previous, target) {
+	// Both samples must have been fresh at acquisition. A slow cellular
+	// round trip does not age the confirming image before it arrives.
+	current, err := c.display.sample(c.generation)
+	if err != nil {
+		p.release(false)
+		return errStale
+	}
+	current.release()
+	current.screen.limitTo(previous.focus)
+	if current.screen.Frame <= previous.Frame || !previous.sameScreen(&current.screen) ||
+		(target != rect{} && previous.grid.changed(&current.screen.grid, target)) {
 		p.release(false)
 		return errStale
 	}

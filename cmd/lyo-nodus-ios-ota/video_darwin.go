@@ -75,14 +75,13 @@ func (v *videoDisplay) decode(frame linkcore.VideoFrame, data []byte) (int, int,
 	return v.width, v.height, nil
 }
 
-func (v *videoDisplay) picture(data []byte, requested time.Time) error {
+func (v *videoDisplay) picture(data []byte, received time.Time) error {
 	w, h, err := linkcore.ScreenshotSize(data)
 	if err != nil || h <= w {
 		return errors.New("portrait_screenshot_required")
 	}
 	// Decode outside the lock. Readers retain the previous surface while
-	// they work. Date a still from request time so a slow read cannot
-	// refresh an expired image or cross a gesture release boundary.
+	// they work. The receipt slot serializes this read with gesture release.
 	picture := C.video_picture_create((*C.uint8_t)(unsafe.Pointer(&data[0])), C.size_t(len(data)), C.int(w), C.int(h))
 	if picture == nil {
 		return errors.New("capture_invalid_image")
@@ -90,7 +89,7 @@ func (v *videoDisplay) picture(data []byte, requested time.Time) error {
 	v.mu.Lock()
 	prior := v.decoder
 	v.decoder, v.width, v.height = picture, w, h
-	v.last = linkcore.VideoFrame{Codec: "png", Sequence: v.last.Sequence + 1, ReceivedAt: requested}
+	v.last = linkcore.VideoFrame{Codec: "png", Sequence: v.last.Sequence + 1, ReceivedAt: received}
 	v.mu.Unlock()
 	if prior != nil {
 		C.video_decoder_destroy(prior)

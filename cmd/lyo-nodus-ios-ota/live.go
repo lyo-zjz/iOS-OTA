@@ -25,6 +25,7 @@ type liveFeed struct {
 	initialCPU  time.Duration
 	readOnly    bool
 	settledOnly bool
+	pictures    bool
 	updates     chan screenUpdate
 	stopped     chan struct{}
 	stable      atomic.Pointer[observation]
@@ -41,7 +42,8 @@ type liveFeed struct {
 func (c *controller) startLive(ctx context.Context, readOnly bool, worker *visionWorker) {
 	c.live = &liveFeed{
 		display: &c.display, generation: c.generation, worker: worker, readOnly: readOnly, settledOnly: c.feedback != "",
-		updates: make(chan screenUpdate, 1), stopped: make(chan struct{}), tapFrames: c.tapFrames,
+		pictures: c.pictures != nil,
+		updates:  make(chan screenUpdate, 1), stopped: make(chan struct{}), tapFrames: c.tapFrames,
 	}
 	c.live.initialCPU, _, _ = c.live.usage()
 	go c.live.run(ctx)
