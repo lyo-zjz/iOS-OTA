@@ -23,6 +23,25 @@ func (c *controller) query(ctx context.Context, q selector, after time.Time) (*o
 // dispatch closes this inner stream rather than lending a late result to the
 // next request. The paired tunnel stays open.
 func (c *controller) exchange(ctx context.Context, action linkcore.VideoAction) (linkcore.Response, error) {
+	if c.pictures != nil {
+		if err := c.reservePicture(ctx, action); err != nil {
+			return linkcore.Response{}, err
+		}
+		defer c.pictures.release(action.Action != "tree" && action.Action != "launch.tree")
+	}
+	reply, err := c.requestControl(ctx, action)
+	if err == nil && c.pictures != nil {
+		switch action.Action {
+		case "touch.down":
+			c.pictures.held = true
+		case "touch.up":
+			c.pictures.held = false
+		}
+	}
+	return reply, err
+}
+
+func (c *controller) requestControl(ctx context.Context, action linkcore.VideoAction) (linkcore.Response, error) {
 	if ctx.Err() != nil {
 		return linkcore.Response{}, errTimeout
 	}

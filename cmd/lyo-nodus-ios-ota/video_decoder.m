@@ -43,6 +43,47 @@ VideoDecoder *video_decoder_create(void) {
     return calloc(1, sizeof(VideoDecoder));
 }
 
+// Keep the same bi-planar luma and color surfaces for recognition, focus
+// checks and previews, whichever device service supplied the picture.
+VideoDecoder *video_picture_create(const uint8_t *bytes, size_t count, int width, int height) {
+    @autoreleasepool {
+        NSData *data = [NSData dataWithBytesNoCopy:(void *)bytes length:count freeWhenDone:NO];
+        CGImageSourceRef source = CGImageSourceCreateWithData((CFDataRef)data, NULL);
+        if (!source) return NULL;
+        CGImageRef image = CGImageSourceCreateImageAtIndex(source, 0, (CFDictionaryRef)@{
+            (id)kCGImageSourceShouldCacheImmediately: @YES
+        });
+        BOOL valid = image && CGImageSourceGetStatusAtIndex(source, 0) == kCGImageStatusComplete &&
+            CGImageGetWidth(image) == width && CGImageGetHeight(image) == height;
+        CFRelease(source);
+        if (!valid) {
+            CGImageRelease(image);
+            return NULL;
+        }
+        CVPixelBufferRef buffer = NULL;
+        CVReturn status = CVPixelBufferCreate(NULL, width, height, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            (CFDictionaryRef)@{ (id)kCVPixelBufferIOSurfacePropertiesKey: @{} }, &buffer);
+        if (status) {
+            CGImageRelease(image);
+            return NULL;
+        }
+        static CIContext *context;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{
+            context = [[CIContext alloc] initWithOptions:@{kCIContextCacheIntermediates: @NO}];
+        });
+        [context render:[CIImage imageWithCGImage:image] toCVPixelBuffer:buffer];
+        CGImageRelease(image);
+        VideoDecoder *d = video_decoder_create();
+        if (!d) {
+            CVBufferRelease(buffer);
+            return NULL;
+        }
+        d->image = buffer;
+        return d;
+    }
+}
+
 static OSStatus configureDecoder(VideoDecoder *d, bool hevc,
                                  const uint8_t **parameters, size_t *sizes) {
     CMVideoFormatDescriptionRef format = NULL;

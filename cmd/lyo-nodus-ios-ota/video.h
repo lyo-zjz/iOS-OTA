@@ -4,6 +4,7 @@
 
 typedef struct VideoDecoder VideoDecoder;
 VideoDecoder *video_decoder_create(void);
+VideoDecoder *video_picture_create(const uint8_t *, size_t, int, int);
 int video_decode(VideoDecoder *, const uint8_t *, size_t, int hevc, int *width, int *height);
 void video_decoder_destroy(VideoDecoder *);
 int video_hardware_decoder(VideoDecoder *);

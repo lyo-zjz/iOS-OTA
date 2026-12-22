@@ -112,6 +112,13 @@ func strictObject(raw []byte, target any) bool {
 func (c *controller) serve(ctx context.Context, in io.Reader, out *json.Encoder) error {
 	var updates <-chan screenUpdate
 	params := map[string]any{"generation": c.generation, "session_id": c.sessionID, "native": c.native, "live": c.live != nil}
+	if c.live != nil {
+		if c.pictures != nil {
+			params["capture"] = "screenshots"
+		} else {
+			params["capture"] = "display"
+		}
+	}
 	switch {
 	case c.localExecution:
 		params["mode"] = "local-execution"
@@ -629,6 +636,20 @@ func (c *controller) perform(ctx context.Context, r rpcRequest) (any, error) {
 }
 
 func (c *controller) send(ctx context.Context, a linkcore.VideoAction, expect *selector, timeout time.Duration) (actionResult, error) {
+	result, err := c.sendGesture(ctx, a)
+	if err != nil || result.Receipt == nil {
+		return result, err
+	}
+	return c.verify(ctx, result, expect, timeout, *result.Receipt.ReleasedAt), nil
+}
+
+func (c *controller) sendGesture(ctx context.Context, a linkcore.VideoAction) (actionResult, error) {
+	if c.pictures != nil {
+		if err := c.reservePicture(ctx, a); err != nil {
+			return actionResult{}, err
+		}
+		defer c.pictures.release(true)
+	}
 	if ctx.Err() != nil {
 		return actionResult{}, errStale
 	}
@@ -660,7 +681,7 @@ func (c *controller) send(ctx context.Context, a linkcore.VideoAction, expect *s
 	}
 	result.Sent = new(true)
 	result.Reason = ""
-	return c.verify(ctx, result, expect, timeout, *result.Receipt.ReleasedAt), nil
+	return result, nil
 }
 
 func (c *controller) verify(ctx context.Context, result actionResult, expect *selector, timeout time.Duration, at time.Time) actionResult {

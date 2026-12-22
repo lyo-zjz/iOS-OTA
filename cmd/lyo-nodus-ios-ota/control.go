@@ -15,6 +15,7 @@ import (
 )
 
 type controlOptions struct {
+	stream                                 bool
 	localExecution                         bool
 	feedback                               string
 	keyboard, web, vnc, prepare, audio     bool
@@ -41,6 +42,7 @@ func parseControl(args []string) (controlOptions, error) {
 	f.BoolVar(&o.read, "read", false, "read the screen once using Vision on the Mac")
 	f.BoolVar(&o.watch, "watch", false, "report changes to on-screen text until the session ends")
 	f.BoolVar(&o.live, "live", false, "observe screen changes while accepting interactive commands")
+	f.BoolVar(&o.stream, "stream", false, "use continuous display sharing for Live (may interrupt microphone or camera)")
 	f.BoolVar(&o.localExecution, "local-execution", false, "let this Mac locate, open, navigate or adjust in --live")
 	f.StringVar(&o.feedback, "feedback", "", "return live feedback (text or image) or the verified native tree (tree)")
 	if err := f.Parse(args); err != nil {
@@ -54,6 +56,9 @@ func parseControl(args []string) (controlOptions, error) {
 	}
 	if err := required(o.profile, "--profile"); err != nil {
 		return o, err
+	}
+	if o.stream && !o.live || o.live && o.audio && !o.stream {
+		return o, errors.New("use --live --stream for display sharing and optional system audio")
 	}
 	if o.localExecution {
 		if !o.live {
@@ -169,6 +174,7 @@ func control(args []string) error {
 // Exactly one consumer owns commands. The video reader never waits on
 // recognition, stdin, the user's stdout or a verification timer.
 type controller struct {
+	pictures       *livePictures
 	treeFeedback   bool
 	live           *liveFeed
 	localExecution bool
@@ -213,7 +219,7 @@ func (c *controller) consume(r linkcore.Response) error {
 		return nil
 	}
 	if r.Event == "control_ready" {
-		if !c.native || c.generation != 0 || r.Generation == 0 {
+		if (!c.native && c.pictures == nil) || c.generation != 0 || r.Generation == 0 {
 			return errors.New("invalid_control_session")
 		}
 		c.generation = r.Generation
@@ -223,7 +229,7 @@ func (c *controller) consume(r linkcore.Response) error {
 		close(c.ready)
 	}
 	if r.Frame != nil {
-		if c.native {
+		if c.native || c.pictures != nil {
 			return errors.New("unexpected_display_frame")
 		}
 		w, h, err := c.display.decode(*r.Frame, r.MediaData)
@@ -240,17 +246,7 @@ func (c *controller) consume(r linkcore.Response) error {
 			}
 			close(c.ready)
 		}
-		// A keyboard waiter samples the latest decoder image. Never put
-		// pixels in a queue or let a slow input reader delay decoding.
-		select {
-		case c.frames <- struct{}{}:
-		default:
-		}
-		// Local decisions and the software keyboard never compete for a wakeup.
-		select {
-		case c.tapFrames <- struct{}{}:
-		default:
-		}
+		c.notifyFrame()
 	}
 	if r.Event == "video_gesture" || r.Event == "control_reply" {
 		select {
@@ -260,6 +256,26 @@ func (c *controller) consume(r linkcore.Response) error {
 		}
 	}
 	return nil
+}
+
+func (c *controller) notifyFrame() {
+	// Local decisions and the software keyboard never compete for a wakeup.
+	select {
+	case c.frames <- struct{}{}:
+	default:
+	}
+	select {
+	case c.tapFrames <- struct{}{}:
+	default:
+	}
+}
+
+func (o controlOptions) request() linkcore.VideoRequest {
+	return linkcore.VideoRequest{
+		Audio: o.audio, Keyboard: o.keyboard, Clipboard: o.clipboard,
+		Native: o.native || (o.live && !o.stream), Seconds: int(o.duration / time.Second),
+		Interactive: !o.read && !o.watch, Control: !o.read && !o.watch,
+	}
 }
 
 func runControl(parent context.Context, o controlOptions, input io.Reader, output io.Writer, worker *visionWorker) error {
@@ -282,7 +298,10 @@ func runControl(parent context.Context, o controlOptions, input io.Reader, outpu
 	if o.audio {
 		c.audio = openAudio(ctx, cancel)
 	}
-	request := linkcore.VideoRequest{Audio: o.audio, Keyboard: o.keyboard, Clipboard: o.clipboard, Native: o.native, Seconds: int(o.duration / time.Second), Interactive: !o.read && !o.watch, Control: !o.read && !o.watch}
+	request := o.request()
+	if o.live && request.Native {
+		c.pictures = newLivePictures()
+	}
 	stream := make(chan error, 1)
 	go func() {
 		err := linkcore.CallVideo(ctx, o.profile, request, c.actions, c.consume)
@@ -293,6 +312,13 @@ func runControl(parent context.Context, o controlOptions, input io.Reader, outpu
 	var err error
 	select {
 	case <-c.ready:
+		if c.pictures != nil {
+			if err = c.refreshPicture(ctx); err != nil {
+				break
+			}
+			go c.observePictures(ctx)
+			defer func() { <-c.pictures.done }()
+		}
 		if o.live || o.watch {
 			c.startLive(ctx, o.watch, worker)
 		}
