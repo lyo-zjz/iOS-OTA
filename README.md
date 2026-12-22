@@ -10,7 +10,7 @@
 
 ## Control modes
 
-[Control 2.26.0](docs/control.md) runs on the Mac. Choose one interactive session at a time.
+[Control 2.26.1](docs/control.md) runs on the Mac. Choose one interactive session at a time.
 Live uses periodic screenshots by default to keep the iPhone microphone available.
 Reserve `--live --stream` for continuous video while the camera and microphone are idle.
 
@@ -215,7 +215,7 @@ a diagnostic sampler just to open an app.
 
 **iOS OTA 让 Mac 跨网络控制已配对的 iPhone。** Mac 可以留在家里，iPhone 建立连接后可切到 5G。Agent 能读屏、操作并确认结果，也能复用这条连接安装已签名的 App、运行 XCTest 和查看性能数据。
 
-[查看真机演示](https://lyo-zjz.github.io/projects/ios-ota/) · [安装与配对](#setup) · [命令示例](#command-examples) · [Control 2.26.0](docs/control.md)
+[查看真机演示](https://lyo-zjz.github.io/projects/ios-ota/) · [安装与配对](#setup) · [命令示例](#command-examples) · [Control 2.26.1](docs/control.md)
 
 ### 虚拟定位
 

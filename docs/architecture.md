@@ -1,12 +1,12 @@
 # iOS OTA Architecture
 
-Document revision: `2.22.1`
+Document revision: `2.22.2`
 
 Revised: `2026-12-22`
 
 ## Control
 
-### Control 2.26.0 capture
+### Control 2.26.1 capture
 
 The Mac client selects the native request for ordinary Live. The existing
 native input owner opens one Instruments screenshot reader on demand.
@@ -25,6 +25,16 @@ Keep the age limit for the current picture and compare it with the exact
 evidence acquired before waiting for the input slot. A sampler waiting on
 the device cannot extend an earlier read's authority. Coalesce requests
 and space idle reads from completion to bound cellular traffic.
+
+On December 22 both paired Macs installed client 2.26.1. Mac mini
+kept daemon 2.23.0 at generation 4. MacBook Air kept daemon 2.19.1
+at generation 8. Both reported the active wireless connection, the
+installed Nodus 3.143.3 (766) and the Control services. Live on Mac mini
+reported `capture: "screenshots"`, two decoded PNG frames, two settled
+readings, zero recognition failures and no video receiver. Control ended
+without an input gesture. The tests exercised changed pixels, invalid
+PNGs, a transfer longer than the image age limit, held input and stop.
+The device check did not start a microphone recording.
 
 ### Control 2.25.0 navigation
 
